@@ -5,6 +5,7 @@ OT PCAP Processor is a Rust command-line collector for passive BACnet/IP and Mod
 For complete, reproducible examples of the terminal summary, DOT graph, Corona Turtle, OTLP metrics, OTLP logs, and Alloy output, see the [output guide](docs/outputs.md).
 
 The Python distribution installs the `ot-pcap-processor` executable. It does not provide an importable Python module. Rust applications can use the `ot_pcap_processor::Analyzer` library.
+
 Python 3.9 through 3.15 are checked in CI on Linux and macOS.
 
 ## Install
@@ -18,6 +19,16 @@ python -m pip install ot-pcap-processor
 ```
 
 To install this checkout, use `uv tool install .` or `python -m pip install .` in a virtual environment. Building from a source distribution requires Rust 1.96.1 or newer. Prebuilt wheels do not require Rust. For Rust development, run `cargo build --release --locked`.
+
+## Rust streaming API
+
+Rust consumers can call `Analyzer::read_capture_observations(reader, |analyzer, observation| { ...; Ok(()) })` to stream typed `BacnetObservation` values from PCAP or PCAPNG while the existing aggregate counters continue updating. `ingest_frame_at_with_observation` provides the same observation for an individual captured frame. The callback runs before the next frame is read and can stop ingestion by returning an error; observations are not queued or transaction-deduplicated.
+
+Each observation separates logical BACnet source/destination addresses from the outer IP/UDP endpoints. Routed addresses retain NPDU network numbers and MAC bytes; local BACnet/IP MACs include the UDP port. Forwarded-NPDU observations use the embedded original sender unless an NPDU source overrides it. Local, remote-network, and global broadcasts have distinct address variants. Observations carry a one-based packet index across the analyzer's lifetime and a capture timestamp, which is `None` for untimestamped PCAPNG Simple Packet Blocks.
+
+`message_kind`, `service`, and `invoke_id` distinguish confirmed/unconfirmed requests from acknowledgments, responses, errors, and network messages. Service choices retain numeric codes and readable names, including unknown choices. `request_details` decodes ReadProperty, WriteProperty, ReadPropertyMultiple, and WritePropertyMultiple into object specifications containing their property identifiers and optional array indices. A multiple-property request produces one observation; deduplicate `(object_type, instance)` **within that observation** when counting requests per object. Unsupported services, malformed parameters, and successfully decoded references have distinct outcomes.
+
+Segmentation reassembly is currently unsupported. Every segmented request, including its final fragment, exposes segmentation metadata and `BacnetRequestDetails::Incomplete`, with no potentially misleading property references. Use `observation.is_complete_request()` before counting complete requests, and inspect `request_details` separately for malformed supported-service parameters. Repeated requests and repeated fragments remain visible. The library API documentation includes an aggregation example. Existing aggregate maps and the OTLP communication event queue retain their prior behavior; consumers can export and acknowledge events, or acknowledge unused events, from the callback.
 
 ## Process a capture
 

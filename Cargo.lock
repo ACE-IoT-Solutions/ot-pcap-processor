@@ -591,12 +591,13 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ot-pcap-processor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bacnet-bip-codec",
  "bacnet-encoding",
  "bacnet-npdu",
  "bacnet-services",
+ "bacnet-types",
  "clap",
  "etherparse",
  "pcap-file",
