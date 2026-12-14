@@ -83,6 +83,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bacnet-mstp-codec"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2da5ed87470e70e6bfe663365b8e555594cb43d1f10d75058ed67934a42664f2"
+
+[[package]]
 name = "bacnet-npdu"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -591,10 +597,11 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ot-pcap-processor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bacnet-bip-codec",
  "bacnet-encoding",
+ "bacnet-mstp-codec",
  "bacnet-npdu",
  "bacnet-services",
  "bacnet-types",

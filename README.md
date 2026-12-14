@@ -1,6 +1,6 @@
 # OT PCAP Processor
 
-OT PCAP Processor is a Rust command-line collector for passive BACnet/IP and Modbus/TCP traffic. It reads saved PCAP and PCAPNG captures, live capture streams from `tcpdump`, `tshark`, or `dumpcap`, a local interface, or an active-mode `rpcapd` connection. It reports discovered devices and conversations, writes Graphviz and Corona RDF network maps, and exports metrics and communication logs over OTLP/HTTP.
+OT PCAP Processor is a Rust command-line collector for passive BACnet/IP, BACnet MS/TP, and Modbus/TCP traffic. It reads saved PCAP and PCAPNG captures, live capture streams from `tcpdump`, `tshark`, or `dumpcap`, a local interface, or an active-mode `rpcapd` connection. It reports discovered devices and conversations, writes Graphviz and Corona RDF network maps, and exports metrics and communication logs over OTLP/HTTP.
 
 For complete, reproducible examples of the terminal summary, DOT graph, Corona Turtle, OTLP metrics, OTLP logs, and Alloy output, see the [output guide](docs/outputs.md).
 
@@ -22,13 +22,25 @@ To install this checkout, use `uv tool install .` or `python -m pip install .` i
 
 ## Rust streaming API
 
-Rust consumers can call `Analyzer::read_capture_observations(reader, |analyzer, observation| { ...; Ok(()) })` to stream typed `BacnetObservation` values from PCAP or PCAPNG while the existing aggregate counters continue updating. `ingest_frame_at_with_observation` provides the same observation for an individual captured frame. The callback runs before the next frame is read and can stop ingestion by returning an error; observations are not queued or transaction-deduplicated.
+Rust consumers can call `Analyzer::read_capture_observations(reader, |analyzer, observation| { ...; Ok(()) })` to stream typed BACnet/IP `BacnetObservation` values from PCAP or PCAPNG while the existing aggregate counters continue updating. `ingest_frame_at_with_observation` provides the same observation for an individual captured frame. The callback runs before the next frame is read and can stop ingestion by returning an error; observations are not queued or transaction-deduplicated.
 
 Each observation separates logical BACnet source/destination addresses from the outer IP/UDP endpoints. Routed addresses retain NPDU network numbers and MAC bytes; local BACnet/IP MACs include the UDP port. Forwarded-NPDU observations use the embedded original sender unless an NPDU source overrides it. Local, remote-network, and global broadcasts have distinct address variants. Observations carry a one-based packet index across the analyzer's lifetime and a capture timestamp, which is `None` for untimestamped PCAPNG Simple Packet Blocks.
 
 `message_kind`, `service`, and `invoke_id` distinguish confirmed/unconfirmed requests from acknowledgments, responses, errors, and network messages. Service choices retain numeric codes and readable names, including unknown choices. `request_details` decodes ReadProperty, WriteProperty, ReadPropertyMultiple, and WritePropertyMultiple into object specifications containing their property identifiers and optional array indices. A multiple-property request produces one observation; deduplicate `(object_type, instance)` **within that observation** when counting requests per object. Unsupported services, malformed parameters, and successfully decoded references have distinct outcomes.
 
 Segmentation reassembly is currently unsupported. Every segmented request, including its final fragment, exposes segmentation metadata and `BacnetRequestDetails::Incomplete`, with no potentially misleading property references. Use `observation.is_complete_request()` before counting complete requests, and inspect `request_details` separately for malformed supported-service parameters. Repeated requests and repeated fragments remain visible. The library API documentation includes an aggregation example. Existing aggregate maps and the OTLP communication event queue retain their prior behavior; consumers can export and acknowledge events, or acknowledge unused events, from the callback.
+
+## BACnet MS/TP
+
+Native MS/TP PCAP and PCAPNG captures (`LINKTYPE_BACNET_MS_TP`, 165) use the same file and streaming commands as IP captures. The decoder validates header and data CRCs, handles extended COBS/CRC-32K data frames, and distinguishes Token, Poll For Master, Reply To Poll For Master, Test Request/Response, Reply Postponed, reserved, and proprietary frame types. BACnet data frames reuse the NPDU/APDU and property-reference decoders. The CLI summary includes frame-type counts, token passes, complete observed rotations, chain discontinuities, repeated token passes, and rotation timing. OTLP includes bus-scoped `mstp_*` counters.
+
+Rust consumers use `Analyzer::read_capture_link_observations` (or `ingest_frame_at_with_link_observation`) to receive `CaptureObservation::BacnetIp`, `::Mstp`, and `::InvalidMstp` events. An `MstpObservation` retains the physical one-byte source/destination MACs, decoded frame data, a proprietary vendor ID when present, and an optional `bacnet` payload. That payload is a `BacnetObservation<u8>`: it has the same logical addresses, service classification, request references, and segmentation behavior as the IP API, with serial MACs as its outer endpoints. The existing IP-only observation API keeps its socket endpoint types and callback behavior.
+
+`Analyzer::mstp_buses` separates link counters from application messages. Bus IDs identify the capture read, PCAPNG section, and interface; station addresses on different buses do not share token state. Direct frame ingestion uses the all-zero bus ID; use separate analyzers for independent live serial streams. Valid data frames contribute one BACnet message, while control frames contribute one `mstp` message. A valid link frame containing a malformed NPDU exposes `npdu_error`; invalid link frames and unsupported COBS types have separate counters and typed error events.
+
+A complete observed rotation requires a contiguous chain of distinct token senders returning to its starting MAC. Missing or repeated token passes and invalid link frames break the chain. Polling and data frames do not break it. Timing runs from the first token pass to the returning pass, excludes the anchor's next hold time, and is absent for missing or decreasing timestamps. Captured passes are not proof of receipt or a healthy configured ring, and incomplete chains are not counted as complete rotations. Token state retains at most 128 visited masters per bus, rather than a token history.
+
+Root-level `.pcapng` captures are excluded from published source packages. Tests synthesize their own frames; the optional local-capture comparison can be run with `cargo test --test mstp_observations local_capture_matches_wireshark_frame_counts -- --ignored`.
 
 ## Process a capture
 

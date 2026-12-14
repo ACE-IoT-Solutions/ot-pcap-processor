@@ -1,4 +1,4 @@
-//! Passive BACnet/IP and Modbus/TCP analysis from PCAP and PCAPNG streams.
+//! Passive BACnet/IP, BACnet MS/TP and Modbus/TCP analysis from PCAP and PCAPNG streams.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Cursor, Read};
@@ -24,7 +24,12 @@ use rustmod_core::{
 };
 
 pub mod corona_compat;
+pub mod mstp;
 pub mod observations;
+pub use mstp::{
+    CaptureObservation, MstpBusId, MstpBusStats, MstpDecodeError, MstpFrameError, MstpFrameType,
+    MstpInvalidFrame, MstpObservation, MstpStationStats, MstpTokenRotation,
+};
 pub use observations::{
     BacnetAddress, BacnetMessageKind, BacnetObjectReference, BacnetObservation,
     BacnetPropertyReference, BacnetRequestDetails, BacnetSegmentation, BacnetService,
@@ -157,6 +162,10 @@ pub struct Analyzer {
     pub malformed_packets: u64,
     pub bacnet_packets: u64,
     pub modbus_messages: u64,
+    /// Physical MS/TP link counters, scoped to capture, section and interface.
+    pub mstp_buses: BTreeMap<MstpBusId, MstpBusStats>,
+    mstp_tokens: BTreeMap<MstpBusId, mstp::TokenTracker>,
+    capture_sequence: u64,
     pub sources: BTreeMap<(String, String), SourceStats>,
     pub edges: BTreeMap<(String, String, String), u64>,
     pub edge_stats: BTreeMap<(String, String, String), EdgeStats>,
@@ -208,6 +217,9 @@ impl Analyzer {
             malformed_packets: 0,
             bacnet_packets: 0,
             modbus_messages: 0,
+            mstp_buses: BTreeMap::new(),
+            mstp_tokens: BTreeMap::new(),
+            capture_sequence: 0,
             sources: BTreeMap::new(),
             edges: BTreeMap::new(),
             edge_stats: BTreeMap::new(),
@@ -241,15 +253,51 @@ impl Analyzer {
     }
 
     /// Decode a frame, update aggregate counters, and return its BACnet observation, if any.
-    /// No observation queue is retained. Invalid BVLL/NPDU and non-BACnet frames return `None`.
+    /// No observation queue is retained. Returns BACnet/IP observations only; use
+    /// `ingest_frame_at_with_link_observation` for MS/TP link and payload observations.
     pub fn ingest_frame_at_with_observation(
         &mut self,
         link: DataLink,
         frame: &[u8],
         timestamp: Duration,
     ) -> Option<BacnetObservation> {
+        match self.ingest_frame_at_with_link_observation(link, frame, timestamp) {
+            Some(CaptureObservation::BacnetIp(observation)) => Some(observation),
+            _ => None,
+        }
+    }
+
+    /// Decode a frame and return a BACnet/IP or MS/TP observation while updating counters.
+    /// Directly ingested MS/TP frames share the all-zero bus ID. Use separate analyzers
+    /// for independent live serial streams; capture readers scope buses automatically.
+    pub fn ingest_frame_at_with_link_observation(
+        &mut self,
+        link: DataLink,
+        frame: &[u8],
+        timestamp: Duration,
+    ) -> Option<CaptureObservation> {
+        self.ingest_frame_on_bus(
+            link,
+            frame,
+            timestamp,
+            Some(timestamp),
+            MstpBusId::default(),
+        )
+    }
+
+    fn ingest_frame_on_bus(
+        &mut self,
+        link: DataLink,
+        frame: &[u8],
+        timestamp: Duration,
+        capture_timestamp: Option<Duration>,
+        bus: MstpBusId,
+    ) -> Option<CaptureObservation> {
         self.observation_time = timestamp;
         self.total_packets += 1;
+        if link == DataLink::BACNET_MS_TP {
+            return Some(self.decode_mstp(bus, frame, capture_timestamp));
+        }
         let parsed = match link {
             DataLink::ETHERNET => SlicedPacket::from_ethernet(frame),
             DataLink::RAW | DataLink::IPV4 | DataLink::IPV6 => SlicedPacket::from_ip(frame),
@@ -292,11 +340,16 @@ impl Analyzer {
                 {
                     compat.ingest(src, dst, udp.payload());
                 }
-                return self.decode_bacnet_endpoints(
-                    SocketAddr::new(src, udp.source_port()),
-                    SocketAddr::new(dst, udp.destination_port()),
-                    udp.payload(),
-                );
+                return self
+                    .decode_bacnet_endpoints(
+                        SocketAddr::new(src, udp.source_port()),
+                        SocketAddr::new(dst, udp.destination_port()),
+                        udp.payload(),
+                    )
+                    .map(|mut observation| {
+                        observation.timestamp = capture_timestamp;
+                        CaptureObservation::BacnetIp(observation)
+                    });
             }
             Some(TransportSlice::Tcp(tcp))
                 if self.modbus_ports.contains(&tcp.source_port())
@@ -331,6 +384,21 @@ impl Analyzer {
                 self.register_bacnet_node(peer);
             }
         }
+        if protocol == "mstp" {
+            for address in [&source, &destination] {
+                self.topology_nodes
+                    .entry(format!("mstp/{address}"))
+                    .or_insert_with(|| TopologyNode {
+                        kind: if is_broadcast_endpoint(address) {
+                            "bacnet_broadcast"
+                        } else {
+                            "bacnet_mstp_station"
+                        }
+                        .to_owned(),
+                        address: address.to_owned(),
+                    });
+            }
+        }
         self.record_pair_event(protocol, &source, &destination);
         let stats = self
             .sources
@@ -363,6 +431,8 @@ impl Analyzer {
     fn register_bacnet_node(&mut self, address: &str) {
         let kind = if is_broadcast_endpoint(address) {
             "bacnet_broadcast"
+        } else if address.starts_with("mstp@") {
+            "bacnet_mstp_station"
         } else if address.parse::<IpAddr>().is_ok() {
             "bacnet_ip_device"
         } else {
@@ -500,19 +570,33 @@ impl Analyzer {
             self.malformed_packets += 1;
             return None;
         };
+        Some(self.decode_npdu(
+            npdu,
+            observation,
+            origin,
+            destination.to_string(),
+            broadcast,
+            forwarded,
+        ))
+    }
+
+    fn decode_npdu<E>(
+        &mut self,
+        npdu: Npdu<'_>,
+        mut observation: BacnetObservation<E>,
+        origin: String,
+        destination: String,
+        broadcast: bool,
+        forwarded: bool,
+    ) -> BacnetObservation<E> {
         if let Some(address) = npdu.source {
             observation.source = BacnetAddress::routed(address);
         }
-        observation.destination =
-            npdu.destination
-                .map(BacnetAddress::routed)
-                .unwrap_or_else(|| {
-                    if broadcast {
-                        BacnetAddress::LocalBroadcast
-                    } else {
-                        BacnetAddress::ip(outer_destination)
-                    }
-                });
+        if let Some(address) = npdu.destination {
+            observation.destination = BacnetAddress::routed(address);
+        } else if broadcast {
+            observation.destination = BacnetAddress::LocalBroadcast;
+        }
         let routed = npdu.source.is_some() || npdu.destination.is_some();
         let source_name = npdu.source.map_or(origin.clone(), |addr| {
             format!("{}:{}", addr.network, hex_mac(addr.mac))
@@ -579,7 +663,7 @@ impl Analyzer {
                 forwarded,
             },
         );
-        Some(observation)
+        observation
     }
 
     fn decode_modbus_tcp(
@@ -795,6 +879,7 @@ impl Analyzer {
             let class = match node.kind.as_str() {
                 "bacnet_ip_device" => "bacnet:Device, net:BacnetDevice",
                 "bacnet_routed_device" => "bacnet:Device, net:BacnetRoutedDevice",
+                "bacnet_mstp_station" => "bacnet:Device, net:BacnetDevice",
                 "bacnet_broadcast" => "net:BroadcastAddress",
                 "modbus_tcp_client" => "net:ModbusTcpClient",
                 "modbus_tcp_server" => "net:ModbusTcpServer",
@@ -875,7 +960,8 @@ impl Analyzer {
         self.read_capture_impl(reader, |analyzer, _| on_packet(analyzer))
     }
 
-    /// Stream decoded BACnet PDUs while continuing to update aggregate counters.
+    /// Stream decoded BACnet/IP PDUs while continuing to update aggregate counters.
+    /// Use `read_capture_link_observations` to receive MS/TP frames and their BACnet payloads.
     /// The callback runs before the next frame is read; its error stops ingestion.
     /// No packet/request history is retained. Existing aggregate maps and pending
     /// communication events still accumulate; callbacks may acknowledge exported events.
@@ -912,6 +998,51 @@ impl Analyzer {
         mut on_observation: impl FnMut(&mut Self, BacnetObservation) -> io::Result<()>,
     ) -> io::Result<()> {
         self.read_capture_impl(reader, |analyzer, observation| {
+            if let Some(CaptureObservation::BacnetIp(observation)) = observation {
+                on_observation(analyzer, observation)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Stream BACnet/IP PDUs and MS/TP link frames (including token/control frames
+    /// and decode failures). MS/TP data observations carry typed BACnet payloads.
+    /// The callback runs after counters update and before reading the next packet.
+    ///
+    /// ```no_run
+    /// use std::fs::File;
+    /// use ot_pcap_processor::{Analyzer, CaptureObservation};
+    ///
+    /// let mut analyzer = Analyzer::default();
+    /// analyzer.read_capture_link_observations(File::open("serial.pcapng")?, |state, event| {
+    ///     match event {
+    ///         CaptureObservation::Mstp(frame) => {
+    ///             if let Some(rotation) = frame.token_rotation {
+    ///                 println!("Bus {}: {} passes in {:?}", frame.bus,
+    ///                     rotation.token_passes, rotation.elapsed);
+    ///             }
+    ///             if let Some(payload) = frame.bacnet
+    ///                 && payload.is_complete_request()
+    ///             {
+    ///                 // Aggregate payload.request_details without decoding packet bytes.
+    ///                 println!("Request from MAC {}: {:?}", frame.source, payload.service);
+    ///             }
+    ///         }
+    ///         CaptureObservation::InvalidMstp(frame) => eprintln!("{:?}", frame.error),
+    ///         CaptureObservation::BacnetIp(_) => {}
+    ///     }
+    ///     // This consumer does not export the legacy communication events.
+    ///     state.acknowledge_events(state.pending_events().len());
+    ///     Ok(())
+    /// })?;
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn read_capture_link_observations<R: Read>(
+        &mut self,
+        reader: R,
+        mut on_observation: impl FnMut(&mut Self, CaptureObservation) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.read_capture_impl(reader, |analyzer, observation| {
             if let Some(observation) = observation {
                 on_observation(analyzer, observation)?;
             }
@@ -922,8 +1053,14 @@ impl Analyzer {
     fn read_capture_impl<R: Read>(
         &mut self,
         mut reader: R,
-        mut on_packet: impl FnMut(&mut Self, Option<BacnetObservation>) -> io::Result<()>,
+        mut on_packet: impl FnMut(&mut Self, Option<CaptureObservation>) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.capture_sequence += 1;
+        let mut bus = MstpBusId {
+            capture: self.capture_sequence,
+            section: 0,
+            interface: 0,
+        };
         let mut magic = [0_u8; 4];
         reader.read_exact(&mut magic)?;
         let reader = Cursor::new(magic).chain(reader);
@@ -934,6 +1071,7 @@ impl Analyzer {
             while let Some(block) = pcapng.next_block() {
                 match block.map_err(io::Error::other)? {
                     Block::SectionHeader(_) => {
+                        bus.section += 1;
                         interfaces.clear();
                         last_timestamp = None;
                     }
@@ -952,10 +1090,13 @@ impl Analyzer {
                                 })?;
                         let raw_ticks = packet.timestamp.as_nanos() as u64;
                         let timestamp = interface.timestamp(raw_ticks)?;
-                        let observation = self.ingest_frame_at_with_observation(
+                        bus.interface = packet.interface_id;
+                        let observation = self.ingest_frame_on_bus(
                             interface.link,
                             &packet.data,
                             timestamp,
+                            Some(timestamp),
+                            bus,
                         );
                         last_timestamp = Some(timestamp);
                         on_packet(self, observation)?;
@@ -970,10 +1111,13 @@ impl Analyzer {
                                 )
                             })?;
                         let timestamp = interface.timestamp(packet.timestamp)?;
-                        let observation = self.ingest_frame_at_with_observation(
+                        bus.interface = u32::from(packet.interface_id);
+                        let observation = self.ingest_frame_on_bus(
                             interface.link,
                             &packet.data,
                             timestamp,
+                            Some(timestamp),
+                            bus,
                         );
                         last_timestamp = Some(timestamp);
                         on_packet(self, observation)?;
@@ -1001,14 +1145,14 @@ impl Analyzer {
                                 .duration_since(UNIX_EPOCH)
                                 .unwrap_or_default()
                         });
-                        let mut observation = self.ingest_frame_at_with_observation(
+                        bus.interface = 0;
+                        let observation = self.ingest_frame_on_bus(
                             interface.link,
                             &packet.data[..expected],
                             timestamp,
+                            None,
+                            bus,
                         );
-                        if let Some(observation) = &mut observation {
-                            observation.timestamp = None;
-                        }
                         on_packet(self, observation)?;
                     }
                     _ => {}
@@ -1019,8 +1163,13 @@ impl Analyzer {
             let link = pcap.header().datalink;
             while let Some(packet) = pcap.next_packet() {
                 let packet = packet.map_err(io::Error::other)?;
-                let observation =
-                    self.ingest_frame_at_with_observation(link, &packet.data, packet.timestamp);
+                let observation = self.ingest_frame_on_bus(
+                    link,
+                    &packet.data,
+                    packet.timestamp,
+                    Some(packet.timestamp),
+                    bus,
+                );
                 on_packet(self, observation)?;
             }
         }

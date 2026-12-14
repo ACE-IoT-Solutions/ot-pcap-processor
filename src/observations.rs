@@ -162,16 +162,17 @@ pub enum BacnetRequestDetails {
 
 /// One captured BACnet PDU. Observations are not transaction-deduplicated.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BacnetObservation {
+pub struct BacnetObservation<Endpoint = SocketAddr> {
     /// Capture time since the Unix epoch; absent for untimestamped PCAPNG Simple Packet Blocks.
     pub timestamp: Option<Duration>,
     /// One-based frame index over this Analyzer's lifetime, including non-BACnet frames.
     pub packet_index: u64,
     pub source: BacnetAddress,
     pub destination: BacnetAddress,
-    /// Captured UDP endpoints, retaining the router or BBMD's identity and port.
-    pub outer_source: SocketAddr,
-    pub outer_destination: SocketAddr,
+    /// Captured link endpoints, retaining the router or BBMD's identity.
+    /// The default endpoint is an IP/UDP socket; MS/TP payload observations use `u8` MACs.
+    pub outer_source: Endpoint,
+    pub outer_destination: Endpoint,
     pub message_kind: BacnetMessageKind,
     pub service: Option<BacnetService>,
     pub invoke_id: Option<u8>,
@@ -179,7 +180,7 @@ pub struct BacnetObservation {
     pub request_details: BacnetRequestDetails,
 }
 
-impl BacnetObservation {
+impl<Endpoint> BacnetObservation<Endpoint> {
     /// True for a request with a complete, valid APDU header and no segmentation.
     /// Supported service parameters may still be malformed; inspect `request_details`.
     /// Fragments (including final fragments), responses and malformed headers return false.

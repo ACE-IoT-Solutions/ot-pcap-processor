@@ -26,7 +26,10 @@ fn start_time() -> &'static String {
 }
 
 #[derive(Parser)]
-#[command(version, about = "Passive BACnet/IP and Modbus/TCP packet processor")]
+#[command(
+    version,
+    about = "Passive BACnet/IP, MS/TP and Modbus/TCP packet processor"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Mode,
@@ -261,6 +264,31 @@ fn print_summary(analyzer: &Analyzer) {
         "Malformed or incomplete messages: {}",
         analyzer.malformed_packets
     );
+    for (bus, stats) in &analyzer.mstp_buses {
+        println!(
+            "MS/TP bus {bus}: {} frames, {} data, {} tokens, {} complete observed rotations, {} invalid, {} unsupported",
+            stats.frames,
+            stats.data_frames,
+            stats.token_passes,
+            stats.token_rotations,
+            stats.invalid_frames,
+            stats.unsupported_frames
+        );
+        println!(
+            "  Token chain discontinuities: {}  Repeated token passes: {}",
+            stats.token_discontinuities, stats.repeated_token_passes
+        );
+        if let (Some(min), Some(max)) = (stats.min_rotation_time, stats.max_rotation_time) {
+            println!(
+                "  Observed rotation time: {:.3}–{:.3} ms",
+                min.as_secs_f64() * 1_000.0,
+                max.as_secs_f64() * 1_000.0
+            );
+        }
+        for (kind, count) in &stats.frame_types {
+            println!("  MS/TP {} ({}): {count}", kind.name(), kind.to_raw());
+        }
+    }
     println!(
         "BACnet devices: {}  Modbus units: {}  Conversations: {}",
         analyzer.devices.len(),
@@ -317,6 +345,33 @@ fn export_otlp(endpoint: &str, analyzer: &Analyzer) -> Result<(), Box<dyn std::e
         .as_nanos()
         .to_string();
     let mut metrics = Vec::new();
+    for (bus, stats) in &analyzer.mstp_buses {
+        let attributes = vec![attribute("bus", &bus.to_string())];
+        for (name, value) in [
+            ("mstp_frames_total", stats.frames),
+            ("mstp_data_frames_total", stats.data_frames),
+            ("mstp_token_passes_total", stats.token_passes),
+            ("mstp_token_rotations_total", stats.token_rotations),
+            (
+                "mstp_token_discontinuities_total",
+                stats.token_discontinuities,
+            ),
+            (
+                "mstp_repeated_token_passes_total",
+                stats.repeated_token_passes,
+            ),
+            ("mstp_invalid_frames_total", stats.invalid_frames),
+            ("mstp_unsupported_frames_total", stats.unsupported_frames),
+        ] {
+            metrics.push(sum_metric(name, value, &now, attributes.clone()));
+        }
+        for (kind, count) in &stats.frame_types {
+            let mut labels = attributes.clone();
+            labels.push(attribute("frame_type", &kind.to_raw().to_string()));
+            labels.push(attribute("frame_name", &kind.name()));
+            metrics.push(sum_metric("mstp_frame_types_total", *count, &now, labels));
+        }
+    }
     for ((protocol, source), stats) in &analyzer.sources {
         let attributes = vec![attribute("protocol", protocol), attribute("source", source)];
         metrics.push(sum_metric(
