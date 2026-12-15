@@ -203,9 +203,10 @@ pub(crate) struct TokenTracker {
 }
 
 impl TokenTracker {
-    pub fn reset(&mut self) {
-        self.chain = None;
+    pub fn reset(&mut self) -> bool {
+        let interrupted = self.chain.take().is_some();
         self.last_pass = None;
+        interrupted
     }
 
     pub fn observe(

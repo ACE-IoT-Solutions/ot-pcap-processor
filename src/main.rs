@@ -264,6 +264,20 @@ fn print_summary(analyzer: &Analyzer) {
         "Malformed or incomplete messages: {}",
         analyzer.malformed_packets
     );
+    if analyzer.skipped_frames != 0 {
+        println!(
+            "Warning: skipped {} malformed or truncated capture frame(s).",
+            analyzer.skipped_frames
+        );
+        for (reason, count) in &analyzer.skipped_frame_reasons {
+            println!("  {reason}: {count}");
+        }
+        if analyzer.capture_stopped_early {
+            println!(
+                "Warning: record boundaries are unrecoverable; the number of remaining frames is unknown."
+            );
+        }
+    }
     for (bus, stats) in &analyzer.mstp_buses {
         println!(
             "MS/TP bus {bus}: {} frames, {} data, {} tokens, {} complete observed rotations, {} invalid, {} unsupported",
@@ -345,6 +359,25 @@ fn export_otlp(endpoint: &str, analyzer: &Analyzer) -> Result<(), Box<dyn std::e
         .as_nanos()
         .to_string();
     let mut metrics = Vec::new();
+    if analyzer.skipped_frames != 0 {
+        metrics.push(sum_metric(
+            "ot_skipped_frames_total",
+            analyzer.skipped_frames,
+            &now,
+            vec![],
+        ));
+        for (reason, count) in &analyzer.skipped_frame_reasons {
+            metrics.push(sum_metric(
+                "ot_skipped_frames_by_reason_total",
+                *count,
+                &now,
+                vec![attribute("reason", &reason.to_string())],
+            ));
+        }
+        if analyzer.capture_stopped_early {
+            metrics.push(gauge_metric("ot_capture_stopped_early", 1, &now));
+        }
+    }
     for (bus, stats) in &analyzer.mstp_buses {
         let attributes = vec![attribute("bus", &bus.to_string())];
         for (name, value) in [

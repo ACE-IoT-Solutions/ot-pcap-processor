@@ -62,6 +62,12 @@ The graphs show observed traffic, with edge counts and BACnet device IDs learned
 
 Modbus/TCP clients and servers are separate nodes. A significant Unit ID (1–247) creates a logical downstream unit and a gateway routing link; Unit ID 0 or 255 uses the TCP server node directly. A passive Unit ID observation suggests a gateway but does not prove the downstream wire is RTU. The [Modbus/TCP implementation guide](https://modbus.org/docs/Modbus_Messaging_Implementation_Guide_V1_0b.pdf) describes these Unit ID conventions. BACnet routed addresses and announced device instances also appear in the topology.
 
+### Damaged or truncated captures
+
+Malformed packet records, snapshot-truncated packets, invalid timestamps, unknown PCAPNG interface references, and wholly undecodable frames are skipped. Processing resumes at the next trustworthy record boundary, and the CLI summary prints a warning with the skipped-frame total and a reason breakdown. Graph/RDF and OTLP exports still contain the successfully processed traffic. Library callers can inspect `Analyzer::skipped_frames` and `skipped_frame_reasons`; OTLP exposes `ot_skipped_frames_total` and `ot_skipped_frames_by_reason_total` when frames were skipped.
+
+A truncated final record is counted once and preserves the earlier results. If a corrupted length makes the next boundary unknowable, the reader preserves preceding results and sets `capture_stopped_early`; the summary warns that the number of remaining frames is unknown. Invalid file headers, invalid section/interface metadata, real input I/O errors, and callback errors remain errors. Skipped records break pending MS/TP token chains so a missing token cannot produce a misleading complete rotation. The per-packet callback runs for skipped records with updated counters; observation callbacks receive only decoded observations (including the existing MS/TP link error events).
+
 ### Validate Corona RDF
 
 The exported Turtle is checked in CI with the merged upstream `corona-network-tool validate` command and its packaged network ontology and SHACL shapes. The CI fixture contains a BACnet broadcast and a Modbus/TCP request addressed to a downstream Unit ID. A second check, `scripts/validate_corona_topology.py`, rejects undefined `net:` terms that SHACL may not flag. To validate your own capture with the upstream tool:

@@ -11,9 +11,9 @@ use bacnet_services::who_is::IAmRequest;
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use pcap_file::{
     DataLink,
-    pcap::PcapReader,
+    pcap::PcapParser,
     pcapng::{
-        Block, PcapNgReader,
+        Block, PcapNgParser,
         blocks::interface_description::{InterfaceDescriptionBlock, InterfaceDescriptionOption},
     },
 };
@@ -22,6 +22,9 @@ use rustmod_core::{
     frame::tcp::decode_frame,
     pdu::{DecodedRequest, Response},
 };
+
+mod capture;
+pub use capture::CaptureSkipReason;
 
 pub mod corona_compat;
 pub mod mstp;
@@ -160,6 +163,11 @@ pub struct Analyzer {
     pub total_packets: u64,
     pub decoded_packets: u64,
     pub malformed_packets: u64,
+    /// Capture records or wholly malformed frames skipped while reading captures.
+    pub skipped_frames: u64,
+    pub skipped_frame_reasons: BTreeMap<CaptureSkipReason, u64>,
+    /// A corrupted record length prevented locating later frames safely.
+    pub capture_stopped_early: bool,
     pub bacnet_packets: u64,
     pub modbus_messages: u64,
     /// Physical MS/TP link counters, scoped to capture, section and interface.
@@ -215,6 +223,9 @@ impl Analyzer {
             total_packets: 0,
             decoded_packets: 0,
             malformed_packets: 0,
+            skipped_frames: 0,
+            skipped_frame_reasons: BTreeMap::new(),
+            capture_stopped_early: false,
             bacnet_packets: 0,
             modbus_messages: 0,
             mstp_buses: BTreeMap::new(),
@@ -945,7 +956,10 @@ impl Analyzer {
         out
     }
 
-    /// Read a PCAP or PCAPNG stream until EOF.
+    /// Read a PCAP or PCAPNG stream until EOF, skipping malformed or truncated packets.
+    /// Counts and reasons are exposed in `skipped_frames` and `skipped_frame_reasons`.
+    /// An unrecoverable record length preserves preceding results and sets
+    /// `capture_stopped_early`; file-header and underlying I/O errors still propagate.
     pub fn read_capture<R: Read>(&mut self, reader: R) -> io::Result<()> {
         self.read_capture_with(reader, |_| Ok(()))
     }
@@ -1050,6 +1064,41 @@ impl Analyzer {
         })
     }
 
+    fn record_skipped_frame(&mut self, reason: CaptureSkipReason, record_not_ingested: bool) {
+        self.skipped_frames += 1;
+        *self.skipped_frame_reasons.entry(reason).or_default() += 1;
+        if record_not_ingested {
+            self.total_packets += 1;
+            self.malformed_packets += 1;
+        }
+        // A missing packet might be a token. Never infer a rotation across a skipped record.
+        for (bus, tracker) in &mut self.mstp_tokens {
+            if tracker.reset() {
+                self.mstp_buses
+                    .entry(*bus)
+                    .or_default()
+                    .token_discontinuities += 1;
+            }
+        }
+    }
+
+    fn ingest_capture_frame(
+        &mut self,
+        link: DataLink,
+        frame: &[u8],
+        timestamp: Duration,
+        capture_timestamp: Option<Duration>,
+        bus: MstpBusId,
+    ) -> Option<CaptureObservation> {
+        let malformed = self.malformed_packets;
+        let decoded = self.decoded_packets;
+        let observation = self.ingest_frame_on_bus(link, frame, timestamp, capture_timestamp, bus);
+        if self.malformed_packets > malformed && self.decoded_packets == decoded {
+            self.record_skipped_frame(CaptureSkipReason::MalformedFrame, false);
+        }
+        observation
+    }
+
     fn read_capture_impl<R: Read>(
         &mut self,
         mut reader: R,
@@ -1064,12 +1113,52 @@ impl Analyzer {
         let mut magic = [0_u8; 4];
         reader.read_exact(&mut magic)?;
         let reader = Cursor::new(magic).chain(reader);
+        let mut records = capture::RecordReader::new(reader);
         if magic == PCAPNG_MAGIC {
-            let mut pcapng = PcapNgReader::new(reader).map_err(io::Error::other)?;
+            let Some(capture::CaptureRecord::Bytes(header)) =
+                records.next_pcapng(pcap_file::Endianness::Big)?
+            else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or truncated PCAPNG section header",
+                ));
+            };
+            let (_, mut pcapng) = PcapNgParser::new(&header).map_err(io::Error::other)?;
             let mut interfaces = Vec::<CaptureInterface>::new();
             let mut last_timestamp = None;
-            while let Some(block) = pcapng.next_block() {
-                match block.map_err(io::Error::other)? {
+            while let Some(record) = records.next_pcapng(pcapng.section().endianness)? {
+                let bytes = match record {
+                    capture::CaptureRecord::Bytes(bytes) => bytes,
+                    capture::CaptureRecord::Skipped(reason) => {
+                        self.capture_stopped_early |= records.stopped_at_invalid_boundary();
+                        self.record_skipped_frame(reason, true);
+                        on_packet(self, None)?;
+                        continue;
+                    }
+                };
+                let block = match pcapng.next_block(&bytes) {
+                    Ok((_, block)) => block,
+                    Err(error) => {
+                        // Metadata determines how later packets are interpreted; a broken
+                        // section/interface header remains a file error rather than guessing.
+                        let kind = &bytes[..4];
+                        let packet = match pcapng.section().endianness {
+                            pcap_file::Endianness::Little => {
+                                matches!(u32::from_le_bytes(kind.try_into().unwrap()), 2 | 3 | 6)
+                            }
+                            pcap_file::Endianness::Big => {
+                                matches!(u32::from_be_bytes(kind.try_into().unwrap()), 2 | 3 | 6)
+                            }
+                        };
+                        if !packet {
+                            return Err(io::Error::other(error));
+                        }
+                        self.record_skipped_frame(CaptureSkipReason::InvalidRecord, true);
+                        on_packet(self, None)?;
+                        continue;
+                    }
+                };
+                match block {
                     Block::SectionHeader(_) => {
                         bus.section += 1;
                         interfaces.clear();
@@ -1079,19 +1168,31 @@ impl Analyzer {
                         interfaces.push(CaptureInterface::from_description(&description));
                     }
                     Block::EnhancedPacket(packet) => {
-                        let interface =
-                            interfaces
-                                .get(packet.interface_id as usize)
-                                .ok_or_else(|| {
-                                    io::Error::new(
-                                        io::ErrorKind::InvalidData,
-                                        "PCAPNG packet references an unknown interface",
-                                    )
-                                })?;
+                        let Some(interface) = interfaces.get(packet.interface_id as usize) else {
+                            self.record_skipped_frame(CaptureSkipReason::UnknownInterface, true);
+                            on_packet(self, None)?;
+                            continue;
+                        };
+                        if packet.data.len() != packet.original_len as usize {
+                            self.record_skipped_frame(
+                                if packet.data.len() < packet.original_len as usize {
+                                    CaptureSkipReason::TruncatedPacket
+                                } else {
+                                    CaptureSkipReason::InvalidRecord
+                                },
+                                true,
+                            );
+                            on_packet(self, None)?;
+                            continue;
+                        }
                         let raw_ticks = packet.timestamp.as_nanos() as u64;
-                        let timestamp = interface.timestamp(raw_ticks)?;
+                        let Ok(timestamp) = interface.timestamp(raw_ticks) else {
+                            self.record_skipped_frame(CaptureSkipReason::InvalidTimestamp, true);
+                            on_packet(self, None)?;
+                            continue;
+                        };
                         bus.interface = packet.interface_id;
-                        let observation = self.ingest_frame_on_bus(
+                        let observation = self.ingest_capture_frame(
                             interface.link,
                             &packet.data,
                             timestamp,
@@ -1102,17 +1203,31 @@ impl Analyzer {
                         on_packet(self, observation)?;
                     }
                     Block::Packet(packet) => {
-                        let interface = interfaces
-                            .get(usize::from(packet.interface_id))
-                            .ok_or_else(|| {
-                                io::Error::new(
-                                    io::ErrorKind::InvalidData,
-                                    "PCAPNG packet references an unknown interface",
-                                )
-                            })?;
-                        let timestamp = interface.timestamp(packet.timestamp)?;
+                        let Some(interface) = interfaces.get(usize::from(packet.interface_id))
+                        else {
+                            self.record_skipped_frame(CaptureSkipReason::UnknownInterface, true);
+                            on_packet(self, None)?;
+                            continue;
+                        };
+                        if packet.data.len() != packet.original_len as usize {
+                            self.record_skipped_frame(
+                                if packet.data.len() < packet.original_len as usize {
+                                    CaptureSkipReason::TruncatedPacket
+                                } else {
+                                    CaptureSkipReason::InvalidRecord
+                                },
+                                true,
+                            );
+                            on_packet(self, None)?;
+                            continue;
+                        }
+                        let Ok(timestamp) = interface.timestamp(packet.timestamp) else {
+                            self.record_skipped_frame(CaptureSkipReason::InvalidTimestamp, true);
+                            on_packet(self, None)?;
+                            continue;
+                        };
                         bus.interface = u32::from(packet.interface_id);
-                        let observation = self.ingest_frame_on_bus(
+                        let observation = self.ingest_capture_frame(
                             interface.link,
                             &packet.data,
                             timestamp,
@@ -1123,22 +1238,20 @@ impl Analyzer {
                         on_packet(self, observation)?;
                     }
                     Block::SimplePacket(packet) => {
-                        let interface = interfaces.first().ok_or_else(|| {
-                            io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "PCAPNG simple packet has no interface",
-                            )
-                        })?;
+                        let Some(interface) = interfaces.first() else {
+                            self.record_skipped_frame(CaptureSkipReason::UnknownInterface, true);
+                            on_packet(self, None)?;
+                            continue;
+                        };
                         let expected = if interface.snaplen == 0 {
                             packet.original_len
                         } else {
                             packet.original_len.min(interface.snaplen)
                         } as usize;
-                        if packet.data.len() < expected {
-                            return Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "PCAPNG simple packet is truncated",
-                            ));
+                        if packet.data.len() < expected || expected < packet.original_len as usize {
+                            self.record_skipped_frame(CaptureSkipReason::TruncatedPacket, true);
+                            on_packet(self, None)?;
+                            continue;
                         }
                         let timestamp = last_timestamp.unwrap_or_else(|| {
                             SystemTime::now()
@@ -1146,7 +1259,7 @@ impl Analyzer {
                                 .unwrap_or_default()
                         });
                         bus.interface = 0;
-                        let observation = self.ingest_frame_on_bus(
+                        let observation = self.ingest_capture_frame(
                             interface.link,
                             &packet.data[..expected],
                             timestamp,
@@ -1159,11 +1272,33 @@ impl Analyzer {
                 }
             }
         } else {
-            let mut pcap = PcapReader::new(reader).map_err(io::Error::other)?;
+            let header = records.header(24)?;
+            let (_, pcap) = PcapParser::new(&header).map_err(io::Error::other)?;
             let link = pcap.header().datalink;
-            while let Some(packet) = pcap.next_packet() {
-                let packet = packet.map_err(io::Error::other)?;
-                let observation = self.ingest_frame_on_bus(
+            while let Some(record) = records.next_pcap(pcap.header().endianness)? {
+                let bytes = match record {
+                    capture::CaptureRecord::Bytes(bytes) => bytes,
+                    capture::CaptureRecord::Skipped(reason) => {
+                        self.capture_stopped_early |= records.stopped_at_invalid_boundary();
+                        self.record_skipped_frame(reason, true);
+                        on_packet(self, None)?;
+                        continue;
+                    }
+                };
+                let packet = match pcap.next_packet(&bytes) {
+                    Ok((_, packet)) => packet,
+                    Err(_) => {
+                        self.record_skipped_frame(CaptureSkipReason::InvalidRecord, true);
+                        on_packet(self, None)?;
+                        continue;
+                    }
+                };
+                if packet.data.len() < packet.orig_len as usize {
+                    self.record_skipped_frame(CaptureSkipReason::TruncatedPacket, true);
+                    on_packet(self, None)?;
+                    continue;
+                }
+                let observation = self.ingest_capture_frame(
                     link,
                     &packet.data,
                     packet.timestamp,
@@ -1376,7 +1511,7 @@ mod tests {
     }
 
     #[test]
-    fn pcapng_rejects_unknown_interface() {
+    fn pcapng_skips_unknown_interface() {
         let raw = bacnet_ip_frame([10, 0, 0, 2]);
         let mut writer =
             PcapNgWriter::with_endianness(Vec::new(), pcap_file::Endianness::Little).unwrap();
@@ -1387,10 +1522,13 @@ mod tests {
         writer.write_block(&enhanced(0, 1_000_000, &raw)).unwrap();
         let mut data = writer.into_inner();
         data[packet_offset + 8..packet_offset + 12].copy_from_slice(&7_u32.to_le_bytes());
-        let error = Analyzer::default()
-            .read_capture(data.as_slice())
-            .unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        let mut analyzer = Analyzer::default();
+        analyzer.read_capture(data.as_slice()).unwrap();
+        assert_eq!(analyzer.skipped_frames, 1);
+        assert_eq!(
+            analyzer.skipped_frame_reasons[&CaptureSkipReason::UnknownInterface],
+            1
+        );
     }
 
     #[test]
