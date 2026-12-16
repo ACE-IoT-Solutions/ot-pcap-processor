@@ -20,6 +20,36 @@ python -m pip install ot-pcap-processor
 
 To install this checkout, use `uv tool install .` or `python -m pip install .` in a virtual environment. Building from a source distribution requires Rust 1.96.1 or newer. Prebuilt wheels do not require Rust. For Rust development, run `cargo build --release --locked`.
 
+## Anonymize captures with a reusable map
+
+```sh
+# Create a random address/subnet map while writing the first anonymized capture.
+ot-pcap-processor anonymize first.pcap -o first-anon.pcap --map site-map.json
+
+# Reuse and extend the same map. Previously seen nodes keep their anonymous addresses;
+# newly seen hosts join the already assigned anonymous subnet.
+ot-pcap-processor anonymize second.pcapng -o second-anon.pcapng --map site-map.json
+
+# An explicit CIDR overrides inferred subnet evidence, and is saved in the map.
+ot-pcap-processor anonymize first.pcap -o first-anon.pcap \
+  --map another-site.json --subnet 192.168.0.0/16
+
+# Omitting --map uses a persistent cache shared by subsequent invocations.
+ot-pcap-processor anonymize capture.pcapng -o capture-anon.pcapng
+```
+
+The command scans directed-broadcast evidence before assigning addresses, so a broadcast late in a capture can establish the subnet for earlier packets. It recognizes common `/24`, `/16`, and `/8` broadcasts and infers non-octet prefixes when the sender and broadcast address provide that evidence. Broadcast addresses do not uniquely specify every subnet mask: use repeatable `--subnet CIDR` arguments for known networks. Without evidence, defaults are IPv4 `/24` and IPv6 `/64`; `--ipv4-prefix` and `--ipv6-prefix` configure new maps. These rules and inferred networks persist alongside original-to-anonymous subnet and host translations. Existing assignments take precedence over later inference, and incompatible changes to an established map's rules are rejected.
+
+IPv4 anonymous subnets are randomly allocated within `10.0.0.0/8`; very broad `/8`–`/11` networks use synthetic unicast space because multiple such networks cannot fit into a private `/8`. IPv6 targets use `fd00::/8`. Subnet allocations and individual host assignments avoid collisions, retain prefix lengths, and preserve network/broadcast addresses and well-known multicast/unspecified addresses. Ethernet/ARP MACs, IPv4/IPv6 headers, supported BACnet/IP BVLL tables and original senders, NPDU addresses and network-number messages, and native MS/TP addresses are translated consistently. IP, TCP/UDP/ICMP checksums and MS/TP CRCs are regenerated. PCAP/PCAPNG format, timestamps, sections and interfaces are retained; capture comments, interface names, name-resolution records, secrets and other nonessential metadata are removed.
+
+`--map-output` is an alias for `--map`: both read an existing JSON map if present and atomically save the extended map to that path. The default cache is `$XDG_CACHE_HOME/ot-pcap-processor/anonymization-map.json`, or `~/.cache/ot-pcap-processor/anonymization-map.json` when XDG is unset. The CLI locks the map during a run, writes it with private file permissions, and refuses to overwrite an existing output capture. The map contains original identities and is a separate artifact from the capture intended for sharing. Use a different map file for an independent anonymization domain.
+
+For native MS/TP captures with a known network number, supply `--mstp-network N` on each capture to associate the local serial MACs with that BACnet network, including matching routed NPDU addresses seen in other captures. Without it, native serial captures share the map's `local` MAC namespace. Master and slave address ranges and token/broadcast semantics are retained. Six-byte routed NPDU MACs are treated as BACnet/IP endpoints by default; use `--bacnet-ethernet-network N` for networks carrying six-byte Ethernet MACs instead. These interpretation choices persist in the map.
+
+By default, BACnet object identifiers, application strings and property values are retained. On a new map, `--device-ids` additionally randomizes standard Device object identifiers in announcements and supported object/property references; this policy persists for subsequent runs. With that policy enabled, bounded Who-Is requests and segmented BACnet payloads are skipped because their semantics require additional range translation or reassembly. IP fragments, IPv4 options, IPv6 extension headers, unsupported link/transport formats and malformed/truncated records are omitted with a counted warning instead of copying original frames. This is address/identifier anonymization, not arbitrary application-payload redaction. Inputs are uncompressed, seekable PCAP or PCAPNG files; output format follows the input format.
+
+Rust callers can use `anonymize::anonymize_capture` with `AnonymizationMap::load`/`save` and inspect `AnonymizationReport` for written/skipped counts and reasons. The map stores unique identities and network assignments; packet processing retains one bounded capture record at a time.
+
 ## Rust streaming API
 
 Rust consumers can call `Analyzer::read_capture_observations(reader, |analyzer, observation| { ...; Ok(()) })` to stream typed BACnet/IP `BacnetObservation` values from PCAP or PCAPNG while the existing aggregate counters continue updating. `ingest_frame_at_with_observation` provides the same observation for an individual captured frame. The callback runs before the next frame is read and can stop ingestion by returning an error; observations are not queued or transaction-deduplicated.
@@ -40,7 +70,7 @@ Rust consumers use `Analyzer::read_capture_link_observations` (or `ingest_frame_
 
 A complete observed rotation requires a contiguous chain of distinct token senders returning to its starting MAC. Missing or repeated token passes and invalid link frames break the chain. Polling and data frames do not break it. Timing runs from the first token pass to the returning pass, excludes the anchor's next hold time, and is absent for missing or decreasing timestamps. Captured passes are not proof of receipt or a healthy configured ring, and incomplete chains are not counted as complete rotations. Token state retains at most 128 visited masters per bus, rather than a token history.
 
-Root-level `.pcapng` captures are excluded from published source packages. Tests synthesize their own frames; the optional local-capture comparison can be run with `cargo test --test mstp_observations local_capture_matches_wireshark_frame_counts -- --ignored`.
+Root-level `.pcap`/`.pcapng` captures, JSON translation maps, and JSON map locks are excluded from published source packages. Tests synthesize their own frames; the optional local-capture comparison can be run with `cargo test --test mstp_observations local_capture_matches_wireshark_frame_counts -- --ignored`.
 
 ## Process a capture
 

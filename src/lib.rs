@@ -23,6 +23,7 @@ use rustmod_core::{
     pdu::{DecodedRequest, Response},
 };
 
+pub mod anonymize;
 mod capture;
 pub use capture::CaptureSkipReason;
 

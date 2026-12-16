@@ -35,8 +35,40 @@ struct Cli {
     command: Mode,
 }
 
+#[derive(clap::Args)]
+struct AnonymizeArgs {
+    path: PathBuf,
+    #[arg(short, long)]
+    output: PathBuf,
+    /// Read/update this map; otherwise use the user's persistent cache.
+    #[arg(long = "map", visible_alias = "map-output")]
+    map_path: Option<PathBuf>,
+    /// Original network CIDR; takes precedence over broadcast-based inference.
+    #[arg(long = "subnet")]
+    subnets: Vec<String>,
+    /// Fallback prefix when IPv4 subnet evidence is absent (new maps default to 24).
+    #[arg(long)]
+    ipv4_prefix: Option<u8>,
+    /// Fallback IPv6 prefix (new maps default to 64).
+    #[arg(long)]
+    ipv6_prefix: Option<u8>,
+    /// Original network number of a native MS/TP capture; scopes serial MAC mappings.
+    #[arg(long)]
+    mstp_network: Option<u16>,
+    /// Also randomize BACnet Device object IDs (saved as map policy).
+    #[arg(long)]
+    device_ids: bool,
+    /// NPDU networks with six-byte Ethernet MACs instead of BACnet/IP addresses.
+    #[arg(long = "bacnet-ethernet-network", value_delimiter = ',')]
+    ethernet_networks: Vec<u16>,
+    #[arg(long, value_delimiter = ',', default_value = "47808")]
+    bacnet_ports: Vec<u16>,
+}
+
 #[derive(Subcommand)]
 enum Mode {
+    /// Rewrite capture addresses using a persistent subnet/device translation map.
+    Anonymize(AnonymizeArgs),
     /// Read PCAP or PCAPNG bytes from standard input, such as tshark -w -.
     Pipe {
         #[arg(long, value_delimiter = ',', default_value = "47808")]
@@ -103,6 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     start_time();
     let cli = Cli::parse();
     match cli.command {
+        Mode::Anonymize(args) => run_anonymize(args)?,
         Mode::File {
             path,
             bacnet_ports,
@@ -250,6 +283,162 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err(format!("tcpdump exited with {status}").into());
             }
         }
+    }
+    Ok(())
+}
+
+fn run_anonymize(args: AnonymizeArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let AnonymizeArgs {
+        path: input,
+        output,
+        map_path,
+        subnets,
+        ipv4_prefix,
+        ipv6_prefix,
+        mstp_network,
+        device_ids,
+        ethernet_networks,
+        bacnet_ports,
+    } = args;
+    use ot_pcap_processor::anonymize::{AnonymizationMap, AnonymizeOptions, anonymize_capture};
+    let input = input.canonicalize()?;
+    let map_path = match map_path {
+        Some(path) => path,
+        None => {
+            let root = if let Some(path) =
+                std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty())
+            {
+                PathBuf::from(path)
+            } else {
+                PathBuf::from(std::env::var_os("HOME").ok_or("set --map or HOME/XDG_CACHE_HOME")?)
+                    .join(".cache")
+            };
+            root.join("ot-pcap-processor")
+                .join("anonymization-map.json")
+        }
+    };
+    let map_dir = map_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    std::fs::create_dir_all(map_dir)?;
+    let map_path = map_dir
+        .canonicalize()?
+        .join(map_path.file_name().ok_or("map path must name a file")?);
+    let output_parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let output = output_parent
+        .canonicalize()?
+        .join(output.file_name().ok_or("output must name a file")?);
+    if output.exists() {
+        return Err("output already exists; choose a new output path".into());
+    }
+    if input == output
+        || input == map_path
+        || output == map_path
+        || (map_path.exists() && map_path.canonicalize()? == input)
+    {
+        return Err("input capture, output capture and mapping file must be separate files".into());
+    }
+    let lock_path = map_path.with_file_name(format!(
+        "{}.lock",
+        map_path.file_name().unwrap().to_string_lossy()
+    ));
+    if lock_path == input || lock_path == output {
+        return Err("capture path conflicts with mapping lock".into());
+    }
+    let mut lock_options = std::fs::OpenOptions::new();
+    lock_options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        lock_options.mode(0o600);
+    }
+    let lock = lock_options.open(lock_path)?;
+    lock.try_lock()
+        .map_err(|_| "anonymization map is in use by another process")?;
+    let mut map = if map_path.exists() {
+        AnonymizationMap::load(&map_path)?
+    } else {
+        AnonymizationMap::default()
+    };
+    for (requested, current) in [
+        (ipv4_prefix, &mut map.ipv4_prefix),
+        (ipv6_prefix, &mut map.ipv6_prefix),
+    ] {
+        if let Some(prefix) = requested {
+            if !map.subnets.is_empty() && prefix != *current {
+                return Err(
+                    "cannot change subnet policy on an established map; choose a new map".into(),
+                );
+            }
+            *current = prefix;
+        }
+    }
+    if device_ids && !map.anonymize_device_ids {
+        if !map.ip_addresses.is_empty()
+            || !map.routed_macs.is_empty()
+            || !map.ethernet_macs.is_empty()
+        {
+            return Err("choose a new map to enable device ID rewriting; established policies cannot change".into());
+        }
+        map.anonymize_device_ids = true;
+    }
+    for subnet in subnets {
+        map.add_subnet(&subnet)?;
+    }
+    for network in ethernet_networks {
+        if map.bacnet_ip_networks.contains(&network) {
+            return Err("cannot change an established BACnet network's MAC interpretation".into());
+        }
+        map.bacnet_ethernet_networks.insert(network);
+    }
+    map.validate()?;
+    let mut temporary = tempfile::NamedTempFile::new_in(output.parent().unwrap())?;
+    let options = AnonymizeOptions {
+        mstp_network,
+        bacnet_ports,
+    };
+    let report = anonymize_capture(
+        std::io::BufReader::new(File::open(input)?),
+        temporary.as_file_mut(),
+        &mut map,
+        &options,
+    )?;
+    temporary.as_file().sync_all()?;
+    // Persist translations before publishing the output: a failed map write never leaves
+    // an output capture whose translations cannot be reproduced.
+    map.save(&map_path)?;
+    temporary.persist_noclobber(&output).map_err(|e| e.error)?;
+    println!(
+        "Anonymized {} of {} frames -> {}",
+        report.frames_written,
+        report.frames_read,
+        output.display()
+    );
+    println!(
+        "Mapping: {} ({} subnets, {} IPs, {} BACnet networks, {} device IDs)",
+        map_path.display(),
+        map.subnets.len(),
+        map.ip_addresses.len(),
+        map.bacnet_networks.len(),
+        map.bacnet_devices.len()
+    );
+    if report.frames_skipped > 0 {
+        println!(
+            "Warning: skipped {} unsupported, malformed or incomplete frames.",
+            report.frames_skipped
+        );
+        for (reason, count) in report.skip_reasons {
+            println!("  {reason}: {count}");
+        }
+    }
+    if report.stopped_early {
+        println!(
+            "Warning: record boundaries are unrecoverable; remaining packet count is unknown."
+        );
     }
     Ok(())
 }
