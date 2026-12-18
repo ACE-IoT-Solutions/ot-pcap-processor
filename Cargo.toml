@@ -1,6 +1,6 @@
 [package]
 name = "ot-pcap-processor"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96.1"
@@ -16,8 +16,18 @@ exclude = ["dist/**", "target/**", ".cocoindex_code/**", "deploy/*.env", "/*.pca
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[[bin]]
+name = "ot-pcap-processor"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [features]
-python = ["dep:pyo3"]
+default = ["cli"]
+cli = ["filesystem", "dep:clap", "dep:rpcap-rs", "dep:tokio", "dep:ureq"]
+anonymize = ["dep:getrandom"]
+filesystem = ["anonymize", "dep:tempfile"]
+wasm-js = ["getrandom?/wasm_js"]
+python = ["cli", "dep:pyo3"]
 python-extension = ["python", "pyo3/extension-module"]
 
 [dependencies]
@@ -28,14 +38,15 @@ bacnet-mstp-codec = "=0.14.0"
 bacnet-npdu = "=0.14.0"
 bacnet-services = "=0.14.0"
 bacnet-types = "=0.14.0"
-clap = { version = "4.5", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"], optional = true }
 etherparse = "0.19"
-getrandom = "0.4"
+getrandom = { version = "0.4", optional = true }
 pcap-file = "2.0"
-rpcap-rs = "=0.2.0"
+rpcap-rs = { version = "=0.2.0", optional = true }
 rustmod-core = "0.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tempfile = "3.20"
-tokio = { version = "1.53", features = ["io-util", "net", "rt-multi-thread", "time"] }
-ureq = { version = "3.1", features = ["json"] }
+tempfile = { version = "3.20", optional = true }
+tokio = { version = "1.53", features = ["io-util", "net", "rt-multi-thread", "time"], optional = true }
+ureq = { version = "3.1", features = ["json"], optional = true }
+web-time = "1.1"

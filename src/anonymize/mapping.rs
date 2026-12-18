@@ -3,8 +3,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
-    path::Path,
 };
+
+#[cfg(feature = "filesystem")]
+use std::path::Path;
 
 use super::invalid;
 
@@ -123,11 +125,13 @@ impl Default for AnonymizationMap {
 }
 
 impl AnonymizationMap {
+    #[cfg(feature = "filesystem")]
     pub fn load(path: &Path) -> io::Result<Self> {
         let map: Self = serde_json::from_reader(std::fs::File::open(path)?).map_err(invalid)?;
         map.validate()?;
         Ok(map)
     }
+    #[cfg(feature = "filesystem")]
     pub fn save(&self, path: &Path) -> io::Result<()> {
         self.validate()?;
         let directory = path

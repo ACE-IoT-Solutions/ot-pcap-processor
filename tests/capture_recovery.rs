@@ -330,6 +330,7 @@ fn pcapng_section_byte_order_changes_still_decode_normally() {
 }
 
 #[test]
+#[cfg(feature = "cli")]
 fn cli_returns_success_summary_warning_and_exports_with_a_truncated_tail() {
     let (mut bytes, _) = pcapng(Endianness::Little);
     bytes.truncate(bytes.len() - 1);

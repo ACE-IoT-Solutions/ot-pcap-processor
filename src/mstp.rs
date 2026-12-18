@@ -402,6 +402,7 @@ impl crate::Analyzer {
                         invoke_id: None,
                         segmentation: crate::BacnetSegmentation::default(),
                         request_details: crate::BacnetRequestDetails::NotApplicable,
+                        who_is_range: None,
                     };
                     observation.bacnet = Some(self.decode_npdu(
                         npdu,

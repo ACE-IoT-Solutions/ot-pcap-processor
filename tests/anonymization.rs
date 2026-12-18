@@ -1,3 +1,5 @@
+#![cfg(feature = "filesystem")]
+
 use ot_pcap_processor::{
     Analyzer,
     anonymize::{AnonymizationMap, AnonymizeOptions, anonymize_capture},
@@ -638,6 +640,7 @@ fn pcapng_metadata_is_removed_and_timestamps_and_sections_are_preserved() {
     assert_eq!(simple, 1);
 }
 
+#[cfg(feature = "cli")]
 fn run_cli(input: &Path, output: &Path, map: Option<&Path>, cache: &Path) -> std::process::Output {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ot-pcap-processor"));
     command
@@ -652,6 +655,7 @@ fn run_cli(input: &Path, output: &Path, map: Option<&Path>, cache: &Path) -> std
     command.output().unwrap()
 }
 #[test]
+#[cfg(feature = "cli")]
 fn cli_cache_and_explicit_map_reuse_across_files_preserve_sources_and_file_permissions() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
@@ -713,6 +717,7 @@ fn cli_cache_and_explicit_map_reuse_across_files_preserve_sources_and_file_permi
 }
 
 #[test]
+#[cfg(feature = "cli")]
 fn invalid_maps_policy_changes_and_concurrent_updates_fail_without_publishing_output() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();

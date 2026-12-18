@@ -62,6 +62,10 @@ By default, BACnet object identifiers, application strings and property values a
 
 Rust callers can use `anonymize::anonymize_capture` with `AnonymizationMap::load`/`save` and inspect `AnonymizationReport` for written/skipped counts and reasons. The map stores unique identities and network assignments; packet processing retains one bounded capture record at a time.
 
+## WebAssembly and portable Rust
+
+Wasm adapters can depend on the published crate with `default-features = false`; CLI/networking dependencies are optional. See [the Wasm guide](docs/wasm.md) for feature selection, in-memory anonymization, and Who-Is instance bounds. Native CLI and Python builds keep their existing defaults.
+
 ## Rust streaming API
 
 Rust consumers can call `Analyzer::read_capture_observations(reader, |analyzer, observation| { ...; Ok(()) })` to stream typed BACnet/IP `BacnetObservation` values from PCAP or PCAPNG while the existing aggregate counters continue updating. `ingest_frame_at_with_observation` provides the same observation for an individual captured frame. The callback runs before the next frame is read and can stop ingestion by returning an error; observations are not queued or transaction-deduplicated.

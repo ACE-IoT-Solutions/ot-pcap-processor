@@ -5,7 +5,9 @@ use std::{
     collections::BTreeMap,
     io::{self, Read, Seek, Write},
 };
+#[cfg(feature = "filesystem")]
 mod files;
+#[cfg(feature = "filesystem")]
 pub use files::{AnonymizeFileOptions, anonymize_file};
 mod mapping;
 mod packet;
@@ -32,7 +34,10 @@ pub struct AnonymizationReport {
 /// Segmented BACnet payloads are omitted only when Device ID rewriting
 /// is enabled. Timestamps and supported link/protocol semantics are retained.
 ///
+/// Requires the `filesystem` feature.
+///
 /// ```no_run
+/// # #![cfg(feature = "filesystem")]
 /// use std::{fs::File, io::BufReader, path::Path};
 /// use ot_pcap_processor::anonymize::{anonymize_capture, AnonymizationMap, AnonymizeOptions};
 /// let path = Path::new("site-map.json");

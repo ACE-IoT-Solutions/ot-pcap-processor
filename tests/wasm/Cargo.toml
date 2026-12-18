@@ -1,0 +1,15 @@
+[package]
+name = "processor-wasm-smoke"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96.1"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ot-pcap-processor = { path = "../..", version = "=0.7.0", default-features = false, features = ["anonymize", "wasm-js"] }
+pcap-file = "2.0"
+serde_json = "1.0"
+wasm-bindgen = "=0.2.130"

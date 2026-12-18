@@ -11,6 +11,29 @@ permissions:
   contents: read
 
 jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check portable library features
+        run: |
+          cargo test --locked --no-default-features
+          cargo check --locked --no-default-features --lib --target wasm32-unknown-unknown
+          cargo clippy --locked --no-default-features --lib --features anonymize,wasm-js --target wasm32-unknown-unknown -- -D warnings
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.15.1 --locked
+      - name: Build and execute Wasm adapter
+        run: |
+          cargo fmt --check --manifest-path tests/wasm/Cargo.toml
+          wasm-pack build tests/wasm --target nodejs --out-dir ../../target/wasm-smoke --no-pack --no-opt --locked
+          node scripts/test_wasm.mjs
+
   package:
     strategy:
       matrix:

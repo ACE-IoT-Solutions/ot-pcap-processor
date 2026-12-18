@@ -577,3 +577,64 @@ fn observation_callback_runs_before_capture_eof() {
         producer_thread.join().unwrap();
     }
 }
+
+#[test]
+fn who_is_ranges_are_independent_of_broadcast_scope_and_preserve_zero_limits() {
+    use ot_pcap_processor::BacnetWhoIsRange;
+    for (parameters, expected) in [
+        (vec![], BacnetWhoIsRange::Unbounded),
+        (
+            vec![0x09, 0, 0x19, 0],
+            BacnetWhoIsRange::Bounded {
+                low_limit: 0,
+                high_limit: 0,
+            },
+        ),
+        (
+            vec![0x09, 100, 0x19, 200],
+            BacnetWhoIsRange::Bounded {
+                low_limit: 100,
+                high_limit: 200,
+            },
+        ),
+        (
+            vec![0x09, 0, 0x1c, 255, 255, 255, 255],
+            BacnetWhoIsRange::Bounded {
+                low_limit: 0,
+                high_limit: u32::MAX,
+            },
+        ),
+    ] {
+        let apdu = [vec![0x10, 8], parameters.clone()].concat();
+        let unicast = observe(&frame(&apdu));
+        assert_eq!(unicast.who_is_range, Some(expected));
+        let global = observe(&bvll(
+            0x0a,
+            &[&[1, 0x20, 255, 255, 0, 255][..], &apdu].concat(),
+        ));
+        assert_eq!(global.destination, BacnetAddress::GlobalBroadcast);
+        assert_eq!(global.who_is_range, Some(expected));
+        let forwarded = observe(&bvll(
+            0x04,
+            &[&[192, 0, 2, 1, 0xba, 0xc0, 1, 0][..], &apdu].concat(),
+        ));
+        assert_eq!(forwarded.who_is_range, Some(expected));
+    }
+    for parameters in [
+        vec![0x09, 1],
+        vec![0x19, 2],
+        vec![0x09, 2, 0x19, 1],
+        vec![0x09, 1, 0x19, 2, 0],
+    ] {
+        let malformed = observe(&frame(&[vec![0x10, 8], parameters].concat()));
+        assert_eq!(malformed.who_is_range, None);
+        assert!(matches!(
+            malformed.request_details,
+            BacnetRequestDetails::Malformed { .. }
+        ));
+    }
+    assert_eq!(
+        observe(&confirmed(12, &single_parameters(false))).who_is_range,
+        None
+    );
+}

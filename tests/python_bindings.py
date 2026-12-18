@@ -85,6 +85,14 @@ class BindingsTest(unittest.TestCase):
         self.assertEqual(observations[1]["observation"]["packet_index"], 2)
         self.assertEqual(analyzer.summary()["total_packets"], 2)
 
+    def test_who_is_range_is_not_broadcast_scope(self):
+        observations = []
+        Analyzer().read_capture_bytes(capture([b"\x10\x08", bytes([0x10,8,0x09,10,0x19,20]), bytes([0x10,8,0x09,10])]), on_observation=observations.append)
+        self.assertEqual(observations[0]["observation"]["who_is_range"], {"kind": "unbounded"})
+        self.assertEqual(observations[1]["observation"]["who_is_range"], {"kind": "bounded", "low_limit": 10, "high_limit": 20})
+        self.assertIsNone(observations[2]["observation"]["who_is_range"])
+        self.assertEqual(observations[2]["observation"]["request_details"]["status"], "malformed")
+
     def test_fragments_unknown_and_malformed(self):
         observations = []
         Analyzer().read_capture_bytes(capture([

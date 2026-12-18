@@ -560,3 +560,20 @@ fn local_capture_matches_wireshark_frame_counts() {
     assert_eq!(requests, 2870 + 860 + 88 + 43 + 318);
     assert_eq!(analyzer.devices.len(), 3);
 }
+
+#[test]
+fn serial_who_is_uses_the_shared_instance_range_decoder() {
+    let mut analyzer = Analyzer::default();
+    let observation = mstp(ingest(
+        &mut analyzer,
+        &wire(6, 1, 255, &[1, 0, 0x10, 8, 0x09, 10, 0x19, 20]),
+        1,
+    ));
+    assert_eq!(
+        observation.bacnet.unwrap().who_is_range,
+        Some(ot_pcap_processor::BacnetWhoIsRange::Bounded {
+            low_limit: 10,
+            high_limit: 20
+        })
+    );
+}

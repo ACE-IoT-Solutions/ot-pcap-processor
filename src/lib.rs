@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Cursor, Read};
 use std::net::{IpAddr, SocketAddr};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use web_time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_bip_codec::{Bvll, decode as decode_bvll};
 use bacnet_npdu::Npdu;
@@ -23,6 +23,7 @@ use rustmod_core::{
     pdu::{DecodedRequest, Response},
 };
 
+#[cfg(feature = "anonymize")]
 pub mod anonymize;
 mod capture;
 pub use capture::CaptureSkipReason;
@@ -37,6 +38,7 @@ pub use mstp::{
 pub use observations::{
     BacnetAddress, BacnetMessageKind, BacnetObjectReference, BacnetObservation,
     BacnetPropertyReference, BacnetRequestDetails, BacnetSegmentation, BacnetService,
+    BacnetWhoIsRange,
 };
 
 /// A discovered BACnet device announced by I-Am.
@@ -557,6 +559,7 @@ impl Analyzer {
             invoke_id: None,
             segmentation: BacnetSegmentation::default(),
             request_details: BacnetRequestDetails::NotApplicable,
+            who_is_range: None,
         };
         let (npdu_bytes, origin, broadcast, forwarded) = match bvll {
             Bvll::OriginalUnicastNpdu(data) => (data, source.to_string(), false, false),
@@ -648,6 +651,7 @@ impl Analyzer {
             observation.invoke_id = decoded.invoke_id;
             observation.segmentation = decoded.segmentation;
             observation.request_details = decoded.details;
+            observation.who_is_range = decoded.who_is_range;
             (decoded.legacy_name, decoded.parameters)
         };
         if message == "i_am"
@@ -1830,4 +1834,5 @@ mod tests {
 mod python;
 
 /// Shared command-line entry point used by the executable and Python console script.
+#[cfg(feature = "cli")]
 pub mod cli;

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bacnet_encoding::apdu::{Apdu, decode_apdu, header::ApduHeader};
 use bacnet_services::{
-    read_property::ReadPropertyRequest, rpm::ReadPropertyMultipleRequest,
+    read_property::ReadPropertyRequest, rpm::ReadPropertyMultipleRequest, who_is::WhoIsRequest,
     wpm::WritePropertyMultipleRequest, write_property::WritePropertyRequest,
 };
 use bacnet_types::{
@@ -163,6 +163,17 @@ pub enum BacnetRequestDetails {
     Decoded(Vec<BacnetObjectReference>),
 }
 
+/// Instance-selection scope of a successfully decoded Who-Is request.
+/// This is independent of local, remote, or global broadcast addressing.
+#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BacnetWhoIsRange {
+    /// Both optional instance limits were absent.
+    Unbounded,
+    /// Inclusive wire limits. Preserve unusual upper limits accepted by the codec.
+    Bounded { low_limit: u32, high_limit: u32 },
+}
+
 /// One captured BACnet PDU. Observations are not transaction-deduplicated.
 #[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BacnetObservation<Endpoint = SocketAddr> {
@@ -181,6 +192,9 @@ pub struct BacnetObservation<Endpoint = SocketAddr> {
     pub invoke_id: Option<u8>,
     pub segmentation: BacnetSegmentation,
     pub request_details: BacnetRequestDetails,
+    /// Present for valid Who-Is parameters, including explicitly unbounded queries.
+    /// None for other services or malformed Who-Is; inspect request_details for errors.
+    pub who_is_range: Option<BacnetWhoIsRange>,
 }
 
 impl<Endpoint> BacnetObservation<Endpoint> {
@@ -202,6 +216,7 @@ pub(crate) struct DecodedMessage<'a> {
     pub invoke_id: Option<u8>,
     pub segmentation: BacnetSegmentation,
     pub details: BacnetRequestDetails,
+    pub who_is_range: Option<BacnetWhoIsRange>,
     pub legacy_name: String,
     pub parameters: &'a [u8],
 }
@@ -216,6 +231,7 @@ impl<'a> DecodedMessage<'a> {
             invoke_id: None,
             segmentation: BacnetSegmentation::default(),
             details: BacnetRequestDetails::NotApplicable,
+            who_is_range: None,
             legacy_name: format!("apdu_{}", payload.first().map_or(255, |b| b >> 4)),
             parameters: &[],
         };
@@ -239,6 +255,24 @@ impl<'a> DecodedMessage<'a> {
                         decoded.service = Some(BacnetService::unconfirmed(service));
                         decoded.legacy_name = super::unconfirmed_name(service.to_raw());
                         decoded.details = BacnetRequestDetails::Unsupported;
+                        if service.to_raw() == 8 {
+                            match WhoIsRequest::decode(parameters) {
+                                Ok(request) => {
+                                    decoded.who_is_range = Some(match request.range {
+                                        Some(range) => BacnetWhoIsRange::Bounded {
+                                            low_limit: range.low(),
+                                            high_limit: range.high(),
+                                        },
+                                        None => BacnetWhoIsRange::Unbounded,
+                                    })
+                                }
+                                Err(error) => {
+                                    decoded.details = BacnetRequestDetails::Malformed {
+                                        error: error.to_string(),
+                                    }
+                                }
+                            }
+                        }
                     }
                     ApduHeader::ComplexAck {
                         invoke_id,
