@@ -782,8 +782,14 @@ fn all_confirmed_acknowledgment_and_error_services_share_the_registry() {
 #[test]
 fn segmented_requests_and_responses_retain_named_aggregate_counters() {
     for (apdu, counter) in [
-        (vec![0x08, 5, 42, 0, 1, 6], "atomic_read_file_request"),
-        (vec![0x38, 42, 0, 1, 6], "atomic_read_file_response"),
+        (
+            vec![0x08, 5, 42, 0, 1, 6],
+            "atomic_read_file_request_fragment",
+        ),
+        (
+            vec![0x38, 42, 0, 1, 6],
+            "atomic_read_file_response_fragment",
+        ),
     ] {
         let mut analyzer = Analyzer::default();
         let observation = analyzer

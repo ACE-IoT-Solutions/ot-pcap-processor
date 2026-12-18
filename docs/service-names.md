@@ -42,7 +42,7 @@ Examples:
 | `service_200_request` | `unknown_confirmed_200_request` |
 | `unconfirmed_200` | `unknown_unconfirmed_200` |
 
-Existing correctly named counters, including `read_property_request`, `read_property_response`, `who_is`, `i_am`, and `unconfirmed_cov_notification`, retain their names. Validated fragments remain incomplete observations and are still counted as captured PDUs; naming them does not reassemble or deduplicate transactions. Segment ACKs, Rejects, and Aborts do not carry a service choice, so no service identity is invented for them.
+Existing correctly named counters, including `read_property_request`, `read_property_response`, `who_is`, `i_am`, and `unconfirmed_cov_notification`, retain their names. Segmented requests and responses use explicit `_request_fragment` and `_response_fragment` counters, so they do not inflate complete-request or complete-response buckets. They remain incomplete observations and captured PDUs; naming them does not reassemble or deduplicate transactions. Segment ACKs, Rejects, and Aborts do not carry a service choice, so no service identity is invented for them.
 
 The legacy Corona compatibility accumulator deliberately preserves its earlier collector behavior. It is separate from the current Analyzer aggregate counters.
 

@@ -382,7 +382,14 @@ impl<'a> DecodedMessage<'a> {
             };
             decoded.legacy_name = suffix.map_or_else(
                 || service.name.clone(),
-                |suffix| format!("{}_{suffix}", service.name),
+                |suffix| {
+                    let fragment = if decoded.segmentation.segmented {
+                        "_fragment"
+                    } else {
+                        ""
+                    };
+                    format!("{}_{suffix}{fragment}", service.name)
+                },
             );
         }
         decoded
