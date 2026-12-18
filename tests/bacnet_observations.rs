@@ -638,3 +638,169 @@ fn who_is_ranges_are_independent_of_broadcast_scope_and_preserve_zero_limits() {
         None
     );
 }
+
+// Wire assignments are independent of the implementation registry. BACnet 2024
+// current services plus historical services retained for older captures.
+const CONFIRMED_NAMES: [&str; 35] = [
+    "acknowledge_alarm",
+    "confirmed_cov_notification",
+    "confirmed_event_notification",
+    "get_alarm_summary",
+    "get_enrollment_summary",
+    "subscribe_cov",
+    "atomic_read_file",
+    "atomic_write_file",
+    "add_list_element",
+    "remove_list_element",
+    "create_object",
+    "delete_object",
+    "read_property",
+    "read_property_conditional",
+    "read_property_multiple",
+    "write_property",
+    "write_property_multiple",
+    "device_communication_control",
+    "confirmed_private_transfer",
+    "confirmed_text_message",
+    "reinitialize_device",
+    "vt_open",
+    "vt_close",
+    "vt_data",
+    "authenticate",
+    "request_key",
+    "read_range",
+    "life_safety_operation",
+    "subscribe_cov_property",
+    "get_event_information",
+    "subscribe_cov_property_multiple",
+    "confirmed_cov_notification_multiple",
+    "confirmed_audit_notification",
+    "audit_log_query",
+    "auth_request",
+];
+const UNCONFIRMED_NAMES: [&str; 15] = [
+    "i_am",
+    "i_have",
+    "unconfirmed_cov_notification",
+    "unconfirmed_event_notification",
+    "unconfirmed_private_transfer",
+    "unconfirmed_text_message",
+    "time_synchronization",
+    "who_has",
+    "who_is",
+    "utc_time_synchronization",
+    "write_group",
+    "unconfirmed_cov_notification_multiple",
+    "unconfirmed_audit_notification",
+    "who_am_i",
+    "you_are",
+];
+
+#[test]
+fn service_registry_covers_every_wire_choice_and_matches_aggregate_counters() {
+    use ot_pcap_processor::{BacnetService, BacnetServiceClass};
+    for class in [
+        BacnetServiceClass::Confirmed,
+        BacnetServiceClass::Unconfirmed,
+    ] {
+        let (names, prefix) = match class {
+            BacnetServiceClass::Confirmed => (&CONFIRMED_NAMES[..], "confirmed"),
+            BacnetServiceClass::Unconfirmed => (&UNCONFIRMED_NAMES[..], "unconfirmed"),
+        };
+        for choice in 0..=u8::MAX {
+            let name = names
+                .get(usize::from(choice))
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("unknown_{prefix}_{choice}"));
+            let lookup = BacnetService::lookup(class, choice);
+            assert_eq!(lookup.choice, choice);
+            assert_eq!(lookup.name, name);
+            let packet = match class {
+                BacnetServiceClass::Confirmed => confirmed(choice, &[]),
+                BacnetServiceClass::Unconfirmed => frame(&[0x10, choice]),
+            };
+            let mut analyzer = Analyzer::default();
+            let observation = analyzer
+                .ingest_frame_at_with_observation(DataLink::RAW, &packet, Duration::from_secs(7))
+                .unwrap();
+            assert_eq!(observation.service, Some(lookup));
+            let counter = if class == BacnetServiceClass::Confirmed {
+                format!("{name}_request")
+            } else {
+                name
+            };
+            assert_eq!(
+                analyzer
+                    .sources
+                    .values()
+                    .next()
+                    .unwrap()
+                    .messages
+                    .get(&counter),
+                Some(&1),
+                "{class:?} choice {choice}"
+            );
+        }
+    }
+}
+
+#[test]
+fn all_confirmed_acknowledgment_and_error_services_share_the_registry() {
+    use ot_pcap_processor::{BacnetService, BacnetServiceClass};
+    for choice in 0..=u8::MAX {
+        let expected = BacnetService::lookup(BacnetServiceClass::Confirmed, choice);
+        for (pdu, suffix) in [(0x20, "response"), (0x30, "response"), (0x50, "error")] {
+            let mut analyzer = Analyzer::default();
+            let observation = analyzer
+                .ingest_frame_at_with_observation(
+                    DataLink::RAW,
+                    &frame(&[pdu, 42, choice]),
+                    Duration::from_secs(7),
+                )
+                .unwrap();
+            assert_eq!(
+                observation.service,
+                Some(expected.clone()),
+                "PDU {pdu}, choice {choice}"
+            );
+            let counter = format!("{}_{suffix}", expected.name);
+            assert_eq!(
+                analyzer
+                    .sources
+                    .values()
+                    .next()
+                    .unwrap()
+                    .messages
+                    .get(&counter),
+                Some(&1),
+                "PDU {pdu}, choice {choice}"
+            );
+        }
+    }
+}
+
+#[test]
+fn segmented_requests_and_responses_retain_named_aggregate_counters() {
+    for (apdu, counter) in [
+        (vec![0x08, 5, 42, 0, 1, 6], "atomic_read_file_request"),
+        (vec![0x38, 42, 0, 1, 6], "atomic_read_file_response"),
+    ] {
+        let mut analyzer = Analyzer::default();
+        let observation = analyzer
+            .ingest_frame_at_with_observation(DataLink::RAW, &frame(&apdu), Duration::from_secs(7))
+            .unwrap();
+        assert!(observation.segmentation.segmented);
+        assert!(!observation.is_complete_request());
+        assert_eq!(observation.service.unwrap().name, "atomic_read_file");
+        assert_eq!(
+            analyzer
+                .sources
+                .values()
+                .next()
+                .unwrap()
+                .messages
+                .get(counter),
+            Some(&1)
+        );
+    }
+}

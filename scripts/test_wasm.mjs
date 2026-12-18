@@ -76,3 +76,11 @@ const malformed = globalWhoIs([0x09, 10]);
 assert.equal(malformed.who_is_range, null);
 assert.equal(malformed.request_details.status, 'malformed');
 console.log('Wasm Who-Is limits remain independent of global broadcast scope.');
+
+for (const [confirmed, choice, name] of [
+  [true,6,'atomic_read_file'], [false,2,'unconfirmed_cov_notification'],
+  [true,13,'read_property_conditional'], [true,24,'authenticate'],
+  [true,25,'request_key'], [true,34,'auth_request'],
+  [true,255,'unknown_confirmed_255'], [false,255,'unknown_unconfirmed_255'],
+]) assert.equal(wasm.service_name(confirmed, choice), name);
+console.log('Wasm service registry includes BACnet 2024 and historical names.');

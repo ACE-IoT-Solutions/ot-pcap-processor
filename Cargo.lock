@@ -66,15 +66,13 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "bacnet-bip-codec"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a6f564ed295aee3f3e6aef0989e684411188ed30d0dac095ee59fb1e9935275"
+version = "0.19.2"
+source = "git+https://github.com/ACE-IoT-Solutions/rusty-bacnet?tag=v0.19.2#2ace8da31d2028f352e74e447c29b1abdb8a78eb"
 
 [[package]]
 name = "bacnet-encoding"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c744a21eba8a7b9757f79205904ec95780b54dfd19d054587e15ac0f7495b1"
+version = "0.19.2"
+source = "git+https://github.com/ACE-IoT-Solutions/rusty-bacnet?tag=v0.19.2#2ace8da31d2028f352e74e447c29b1abdb8a78eb"
 dependencies = [
  "bacnet-npdu",
  "bacnet-types",
@@ -84,21 +82,18 @@ dependencies = [
 
 [[package]]
 name = "bacnet-mstp-codec"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2da5ed87470e70e6bfe663365b8e555594cb43d1f10d75058ed67934a42664f2"
+version = "0.19.2"
+source = "git+https://github.com/ACE-IoT-Solutions/rusty-bacnet?tag=v0.19.2#2ace8da31d2028f352e74e447c29b1abdb8a78eb"
 
 [[package]]
 name = "bacnet-npdu"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b06ccbd52cdf6464ab18874b1801ce9252a0ab87999c114d0b52c91d9fe2892"
+version = "0.19.2"
+source = "git+https://github.com/ACE-IoT-Solutions/rusty-bacnet?tag=v0.19.2#2ace8da31d2028f352e74e447c29b1abdb8a78eb"
 
 [[package]]
 name = "bacnet-services"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7c85f489df0874c2ca3b09c198331de78136cc788e918f695bb97496643ff98"
+version = "0.19.2"
+source = "git+https://github.com/ACE-IoT-Solutions/rusty-bacnet?tag=v0.19.2#2ace8da31d2028f352e74e447c29b1abdb8a78eb"
 dependencies = [
  "bacnet-encoding",
  "bacnet-types",
@@ -107,12 +102,12 @@ dependencies = [
 
 [[package]]
 name = "bacnet-types"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a03881d5c082b44b542f32b3fb76fbead43596a0978155b41f4e7c5dadfb69ce"
+version = "0.19.2"
+source = "git+https://github.com/ACE-IoT-Solutions/rusty-bacnet?tag=v0.19.2#2ace8da31d2028f352e74e447c29b1abdb8a78eb"
 dependencies = [
  "bacnet-npdu",
  "bitflags",
+ "libc",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -640,7 +635,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ot-pcap-processor"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "bacnet-bip-codec",
  "bacnet-encoding",

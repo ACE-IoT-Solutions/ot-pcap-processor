@@ -304,9 +304,21 @@ fn run_cli(py: Python<'_>, args: Vec<String>) -> PyResult<()> {
     .map_err(pyo3::exceptions::PyRuntimeError::new_err)
 }
 
+#[pyfunction]
+#[pyo3(signature = (choice, *, confirmed))]
+fn service_name(choice: u8, confirmed: bool) -> String {
+    let class = if confirmed {
+        crate::BacnetServiceClass::Confirmed
+    } else {
+        crate::BacnetServiceClass::Unconfirmed
+    };
+    crate::BacnetService::lookup(class, choice).name
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_cli, m)?)?;
+    m.add_function(wrap_pyfunction!(service_name, m)?)?;
     m.add_class::<PythonAnalyzer>()?;
     m.add_class::<PythonMap>()?;
     m.add_function(wrap_pyfunction!(anonymize_capture, m)?)?;

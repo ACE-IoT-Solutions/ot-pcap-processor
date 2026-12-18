@@ -577,3 +577,43 @@ fn serial_who_is_uses_the_shared_instance_range_decoder() {
         })
     );
 }
+
+#[test]
+fn serial_service_names_match_observations_and_aggregate_counters() {
+    for (apdu, service_name, counter_name) in [
+        (
+            vec![0, 5, 42, 6],
+            "atomic_read_file",
+            "atomic_read_file_request",
+        ),
+        (
+            vec![0x20, 42, 6],
+            "atomic_read_file",
+            "atomic_read_file_response",
+        ),
+        (
+            vec![0x10, 2],
+            "unconfirmed_cov_notification",
+            "unconfirmed_cov_notification",
+        ),
+        (vec![0, 5, 42, 34], "auth_request", "auth_request_request"),
+    ] {
+        let mut analyzer = Analyzer::default();
+        let npdu = [vec![1, 0], apdu].concat();
+        let observation = mstp(ingest(&mut analyzer, &wire(6, 1, 2, &npdu), 1));
+        assert_eq!(
+            observation.bacnet.unwrap().service.unwrap().name,
+            service_name
+        );
+        assert_eq!(
+            analyzer
+                .sources
+                .values()
+                .next()
+                .unwrap()
+                .messages
+                .get(counter_name),
+            Some(&1)
+        );
+    }
+}

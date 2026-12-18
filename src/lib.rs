@@ -38,7 +38,7 @@ pub use mstp::{
 pub use observations::{
     BacnetAddress, BacnetMessageKind, BacnetObjectReference, BacnetObservation,
     BacnetPropertyReference, BacnetRequestDetails, BacnetSegmentation, BacnetService,
-    BacnetWhoIsRange,
+    BacnetServiceClass, BacnetWhoIsRange,
 };
 
 /// A discovered BACnet device announced by I-Am.
@@ -1340,29 +1340,6 @@ fn hex_mac(mac: &[u8]) -> String {
 
 fn is_broadcast_endpoint(address: &str) -> bool {
     address.starts_with("broadcast@") || address.ends_with(":broadcast")
-}
-
-fn unconfirmed_name(code: u8) -> String {
-    match code {
-        0 => "i_am".to_owned(),
-        1 => "i_have".to_owned(),
-        2 => "unconfirmed_cov_notification".to_owned(),
-        7 => "who_has".to_owned(),
-        8 => "who_is".to_owned(),
-        _ => format!("unconfirmed_{code}"),
-    }
-}
-
-fn confirmed_name(kind: &str, code: u8) -> String {
-    let service = match code {
-        1 => "confirmed_cov_notification".to_owned(),
-        12 => "read_property".to_owned(),
-        14 => "read_property_multiple".to_owned(),
-        15 => "write_property".to_owned(),
-        16 => "write_property_multiple".to_owned(),
-        _ => format!("service_{code}"),
-    };
-    format!("{service}_{kind}")
 }
 
 fn dot_escape(value: &str) -> String {

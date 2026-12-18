@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from ot_pcap_processor import (
-    Analyzer, AnonymizationMap, analyze_capture, anonymize_capture, __version__,
+    Analyzer, AnonymizationMap, analyze_capture, anonymize_capture, service_name, __version__,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +84,24 @@ class BindingsTest(unittest.TestCase):
         self.assertEqual(len(obs["request_details"]["data"][0]["properties"]), 2)
         self.assertEqual(observations[1]["observation"]["packet_index"], 2)
         self.assertEqual(analyzer.summary()["total_packets"], 2)
+
+    def test_service_names_without_packets_and_in_counters(self):
+        expected = [(True,6,"atomic_read_file"), (False,2,"unconfirmed_cov_notification"),
+                    (True,13,"read_property_conditional"), (True,24,"authenticate"),
+                    (True,25,"request_key"), (True,34,"auth_request"),
+                    (True,255,"unknown_confirmed_255"), (False,255,"unknown_unconfirmed_255")]
+        for confirmed,choice,name in expected:
+            self.assertEqual(service_name(choice, confirmed=confirmed), name)
+        with self.assertRaises(OverflowError):
+            service_name(256, confirmed=True)
+        analyzer = Analyzer()
+        events = []
+        analyzer.read_capture_bytes(capture([bytes([0,5,42,6]), bytes([0x20,42,6]), bytes([0x10,2])]), on_observation=events.append)
+        self.assertEqual([e["observation"]["service"]["name"] for e in events], ["atomic_read_file", "atomic_read_file", "unconfirmed_cov_notification"])
+        messages = analyzer.summary()["sources"][0]["messages"]
+        self.assertEqual(messages["atomic_read_file_request"], 1)
+        self.assertEqual(messages["atomic_read_file_response"], 1)
+        self.assertEqual(messages["unconfirmed_cov_notification"], 1)
 
     def test_who_is_range_is_not_broadcast_scope(self):
         observations = []
