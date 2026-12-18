@@ -24,6 +24,7 @@ jobs:
       - name: Check portable library features
         run: |
           cargo test --locked --no-default-features
+          cargo clippy --locked --no-default-features --all-targets --features filesystem -- -D warnings
           cargo check --locked --no-default-features --lib --target wasm32-unknown-unknown
           cargo clippy --locked --no-default-features --lib --features anonymize,wasm-js --target wasm32-unknown-unknown -- -D warnings
       - name: Install wasm-pack

@@ -131,6 +131,7 @@ fn validate_v4(bytes: &[u8]) {
     pseudo.extend_from_slice(transport);
     assert_eq!(checksum(&pseudo), 0, "transport checksum mismatch");
 }
+#[cfg(feature = "cli")]
 fn ip_at(bytes: &[u8], offset: usize) -> IpAddr {
     Ipv4Addr::from(<[u8; 4]>::try_from(&bytes[offset..offset + 4]).unwrap()).into()
 }
