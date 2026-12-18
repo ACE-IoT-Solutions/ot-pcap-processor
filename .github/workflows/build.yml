@@ -24,7 +24,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo test --locked
-          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features python -- -D warnings
       - name: Validate exported RDF against upstream Corona
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -63,6 +63,7 @@ jobs:
           uv venv .wheel-test
           uv pip install --python .wheel-test/bin/python dist/*.whl
           .wheel-test/bin/ot-pcap-processor --version
+          .wheel-test/bin/python tests/python_bindings.py
           python3 scripts/generate_output_examples.py \
             --binary .wheel-test/bin/ot-pcap-processor \
             --output-dir "$RUNNER_TEMP/wheel-examples"
@@ -73,6 +74,7 @@ jobs:
           uv venv .sdist-test
           uv pip install --python .sdist-test/bin/python dist/*.tar.gz
           .sdist-test/bin/ot-pcap-processor --version
+          .sdist-test/bin/python tests/python_bindings.py
           python3 scripts/generate_output_examples.py \
             --binary .sdist-test/bin/ot-pcap-processor \
             --output-dir "$RUNNER_TEMP/sdist-examples"
@@ -129,6 +131,7 @@ jobs:
           fi
           uv pip install --python .python-test/bin/python "${wheel[0]}"
           .python-test/bin/ot-pcap-processor --version
+          .python-test/bin/python tests/python_bindings.py
           python3 scripts/generate_output_examples.py \
             --binary .python-test/bin/ot-pcap-processor \
             --output-dir "$RUNNER_TEMP/python-examples"

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.16,<2"]
 build-backend = "maturin"
 
 [project]
@@ -18,10 +18,16 @@ classifiers = [
   "Topic :: System :: Networking :: Monitoring",
 ]
 
+[project.scripts]
+ot-pcap-processor = "ot_pcap_processor._cli:main"
+
 [project.urls]
 Homepage = "https://github.com/ACE-IoT-Solutions/ot-pcap-processor"
 Repository = "https://github.com/ACE-IoT-Solutions/ot-pcap-processor"
 Issues = "https://github.com/ACE-IoT-Solutions/ot-pcap-processor/issues"
 
 [tool.maturin]
-bindings = "bin"
+bindings = "pyo3"
+python-source = "python"
+module-name = "ot_pcap_processor._native"
+features = ["python-extension"]

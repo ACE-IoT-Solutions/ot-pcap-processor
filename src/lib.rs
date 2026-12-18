@@ -1825,3 +1825,9 @@ mod tests {
         assert!(ttl.contains("net:direction \"received\""));
     }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+/// Shared command-line entry point used by the executable and Python console script.
+pub mod cli;

@@ -8,7 +8,7 @@ pub use bacnet_mstp_codec::FrameError as MstpFrameError;
 
 /// Identifies a serial bus within one Analyzer. Capture indices start at one;
 /// section/interface indices start at zero. All-zero identifies direct frame ingestion.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(serde::Serialize, Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MstpBusId {
     pub capture: u64,
     pub section: u64,
@@ -103,7 +103,7 @@ impl MstpFrameType {
 
 /// A complete, contiguous observed token chain returning to its starting MAC.
 /// This describes captured token passes, not proof of receipt or ring health.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct MstpTokenRotation {
     pub anchor: u8,
     pub token_passes: u16,
@@ -115,7 +115,7 @@ pub struct MstpTokenRotation {
 }
 
 /// One CRC-validated link frame. Control frames never masquerade as APDU requests.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct MstpObservation {
     pub timestamp: Option<Duration>,
     pub packet_index: u64,
@@ -144,7 +144,7 @@ pub enum MstpDecodeError {
     MissingVendorId,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct MstpInvalidFrame {
     pub timestamp: Option<Duration>,
     pub packet_index: u64,
@@ -153,7 +153,8 @@ pub struct MstpInvalidFrame {
 }
 
 /// Streaming observations across the supported BACnet capture link types.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", content = "observation", rename_all = "snake_case")]
 pub enum CaptureObservation {
     BacnetIp(BacnetObservation),
     Mstp(MstpObservation),
@@ -161,7 +162,7 @@ pub enum CaptureObservation {
 }
 
 /// Aggregate physical station activity. Counts describe captured frames, including repeats.
-#[derive(Debug, Default, Clone)]
+#[derive(serde::Serialize, Debug, Default, Clone)]
 pub struct MstpStationStats {
     pub sent: u64,
     pub received: u64,
@@ -170,7 +171,7 @@ pub struct MstpStationStats {
 }
 
 /// Bus-scoped link counters, kept separately from BACnet application messages.
-#[derive(Debug, Default, Clone)]
+#[derive(serde::Serialize, Debug, Default, Clone)]
 pub struct MstpBusStats {
     pub frames: u64,
     pub invalid_frames: u64,
@@ -462,5 +463,17 @@ impl crate::Analyzer {
             bus,
             error,
         })
+    }
+}
+
+impl serde::Serialize for MstpDecodeError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&format!("{self:?}"))
+    }
+}
+
+impl serde::Serialize for MstpFrameType {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.name())
     }
 }

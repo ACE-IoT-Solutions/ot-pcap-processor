@@ -1,6 +1,6 @@
 [package]
 name = "ot-pcap-processor"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96.1"
@@ -13,7 +13,15 @@ keywords = ["bacnet", "mstp", "modbus", "pcap", "otlp"]
 categories = ["command-line-utilities", "network-programming"]
 exclude = ["dist/**", "target/**", ".cocoindex_code/**", "deploy/*.env", "/*.pcapng", "/*.pcap", "/*.json", "/*.json.lock"]
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+python = ["dep:pyo3"]
+python-extension = ["python", "pyo3/extension-module"]
+
 [dependencies]
+pyo3 = { version = "0.29.3", optional = true, features = ["abi3-py39"] }
 bacnet-bip-codec = "=0.14.0"
 bacnet-encoding = "=0.14.0"
 bacnet-mstp-codec = "=0.14.0"

@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::process::Command;
 use std::time::Duration;
 
-use ot_pcap_processor::Analyzer;
+use crate::Analyzer;
 use pcap_file::DataLink;
 use rpcap_rs::Capture;
 use rpcap_rs::codec::RpcapFrame;
@@ -22,7 +22,7 @@ use rpcap_rs::transport::tcp::TcpTransport;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{interval, timeout};
 
-use crate::{export_otlp, export_pending_logs};
+use crate::cli::{export_otlp, export_pending_logs};
 
 pub struct RemoteConfig {
     pub listen: SocketAddr,

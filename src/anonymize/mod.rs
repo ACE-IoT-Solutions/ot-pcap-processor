@@ -5,6 +5,8 @@ use std::{
     collections::BTreeMap,
     io::{self, Read, Seek, Write},
 };
+mod files;
+pub use files::{AnonymizeFileOptions, anonymize_file};
 mod mapping;
 mod packet;
 mod stream;
@@ -15,7 +17,7 @@ pub(crate) fn invalid(message: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(serde::Serialize, Debug, Default, Clone)]
 pub struct AnonymizationReport {
     pub frames_read: u64,
     pub frames_written: u64,

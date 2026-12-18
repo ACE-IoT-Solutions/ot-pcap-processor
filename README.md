@@ -4,9 +4,21 @@ OT PCAP Processor is a Rust command-line collector for passive BACnet/IP, BACnet
 
 For complete, reproducible examples of the terminal summary, DOT graph, Corona Turtle, OTLP metrics, OTLP logs, and Alloy output, see the [output guide](docs/outputs.md).
 
-The Python distribution installs the `ot-pcap-processor` executable. It does not provide an importable Python module. Rust applications can use the `ot_pcap_processor::Analyzer` library.
+The Python distribution provides native Python bindings and the `ot-pcap-processor` executable. Rust applications can use the `ot_pcap_processor::Analyzer` library.
 
 Python 3.9 through 3.15 are checked in CI on Linux and macOS.
+
+```python
+from ot_pcap_processor import analyze_capture, anonymize_capture
+
+summary = analyze_capture("capture.pcapng")
+print(summary["total_packets"], summary["skipped_frames"])
+
+anonymize_capture("first.pcap", "first-anonymous.pcap", map_path="site-map.json")
+anonymize_capture("second.pcap", "second-anonymous.pcap", map_path="site-map.json")
+```
+
+See [the Python API guide](docs/python.md) for streaming observations, map management, and graph exports.
 
 ## Install
 

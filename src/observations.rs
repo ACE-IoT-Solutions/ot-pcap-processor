@@ -14,7 +14,8 @@ use bacnet_types::{
 };
 
 /// A logical BACnet endpoint, independent of the router/BBMD carrying it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BacnetAddress {
     /// A station's network (absent for local stations) and link-layer MAC.
     /// BACnet/IP MACs contain IP octets followed by the two big-endian UDP port octets.
@@ -54,7 +55,8 @@ impl BacnetAddress {
 }
 
 /// PDU classification. Only the first two variants represent requests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BacnetMessageKind {
     ConfirmedRequest,
     UnconfirmedRequest,
@@ -78,7 +80,7 @@ pub enum BacnetMessageKind {
 }
 
 /// Wire service code and readable name. Unknown codes retain their numeric value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BacnetService {
     pub choice: u8,
     /// Lowercase standard service name, or `unknown_confirmed_N` / `unknown_unconfirmed_N`.
@@ -109,7 +111,7 @@ impl BacnetService {
 
 /// APDU segmentation fields. Reassembly is currently unsupported.
 /// Every segment, including a final segment, is an incomplete observation.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Default, Clone, PartialEq, Eq)]
 pub struct BacnetSegmentation {
     pub segmented: bool,
     pub more_follows: bool,
@@ -120,7 +122,7 @@ pub struct BacnetSegmentation {
 }
 
 /// One property reference; zero is a valid array index (the array length).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BacnetPropertyReference {
     pub property_identifier: u32,
     pub array_index: Option<u32>,
@@ -128,7 +130,7 @@ pub struct BacnetPropertyReference {
 
 /// One object specification in a request, with every property reference in wire order.
 /// An object may appear in more than one specification in the same request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BacnetObjectReference {
     pub object_type: u32,
     pub instance: u32,
@@ -146,7 +148,8 @@ impl BacnetObjectReference {
 }
 
 /// Outcome of request detail decoding. Malformed requests never expose partial references.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "status", content = "data", rename_all = "snake_case")]
 pub enum BacnetRequestDetails {
     /// Not a request (response, acknowledgment, BVLL or network message).
     NotApplicable,
@@ -161,7 +164,7 @@ pub enum BacnetRequestDetails {
 }
 
 /// One captured BACnet PDU. Observations are not transaction-deduplicated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BacnetObservation<Endpoint = SocketAddr> {
     /// Capture time since the Unix epoch; absent for untimestamped PCAPNG Simple Packet Blocks.
     pub timestamp: Option<Duration>,

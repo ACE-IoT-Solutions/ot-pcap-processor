@@ -5,7 +5,7 @@ import hashlib
 import tarfile
 import tomllib
 from email.parser import BytesParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
 
@@ -34,19 +34,41 @@ def main() -> None:
     for wheel in wheels:
         with ZipFile(wheel) as archive:
             names = archive.namelist()
-            scripts = [name for name in names if name.endswith(".data/scripts/ot-pcap-processor")]
+            scripts = [name for name in names if name.endswith(".dist-info/entry_points.txt")]
             metadata = [name for name in names if name.endswith(".dist-info/METADATA")]
-            if len(scripts) != 1 or len(metadata) != 1:
+            has_extension = any(
+                name.startswith("ot_pcap_processor/_native") and name.endswith(".so")
+                for name in names
+            )
+            if (
+                len(scripts) != 1 or len(metadata) != 1 or not has_extension
+                or "ot_pcap_processor/__init__.py" not in names
+                or "ot_pcap_processor/__init__.pyi" not in names
+                or "ot_pcap_processor/py.typed" not in names
+            ):
                 parser.error(f"wheel lacks CLI or metadata: {wheel.name}")
+            entry_points = archive.read(scripts[0]).replace(b" ", b"")
+            if b"ot-pcap-processor=ot_pcap_processor._cli:main" not in entry_points:
+                parser.error(f"wheel lacks console entry point: {wheel.name}")
             if metadata_field(archive.read(metadata[0]), "Version") != version:
                 parser.error(f"wheel version differs from Cargo.toml: {wheel.name}")
 
     with tarfile.open(sdists[0], "r:gz") as archive:
         names = archive.getnames()
+        for name in names:
+            relative = PurePosixPath(*PurePosixPath(name).parts[1:])
+            if relative.suffix in {".pcap", ".pcapng"} and not relative.is_relative_to("docs/examples"):
+                parser.error(f"unexpected private capture in sdist: {relative}")
+            if relative.parent == PurePosixPath(".") and relative.suffix in {".json", ".lock"}:
+                if relative.name not in {"Cargo.lock", ".cargo_vcs_info.json"}:
+                    parser.error(f"unexpected root map/data file in sdist: {relative}")
         required = [
             "PKG-INFO",
             "Cargo.lock",
             "src/main.rs",
+            "src/python.rs",
+            "python/ot_pcap_processor/__init__.py",
+            "python/ot_pcap_processor/py.typed",
             "docs/outputs.md",
             "docs/examples/mixed-traffic.pcap",
         ]
