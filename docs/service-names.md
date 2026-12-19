@@ -1,14 +1,18 @@
 # BACnet service-name coverage
 
-This integration uses ACE rusty-bacnet v0.19.2's service registry, checked against ASHRAE 135-2024 Clauses 21.2/21.3 and the upstream documented errata. It covers the 29 current confirmed services, 15 unconfirmed services, and six historical confirmed choices retained for older captures. Historical choices are ReadPropertyConditional (13), VT-Open/Close/Data (21–23), Authenticate (24), and RequestKey (25). AuthRequest is confirmed choice 34.
+This integration uses ACE rusty-bacnet v0.19.3's service registry, checked against ASHRAE 135-2024 Clauses 21.2/21.3 and the upstream documented errata. It covers the 29 current confirmed services, 15 unconfirmed services, and six historical confirmed choices retained for older captures. Historical choices are ReadPropertyConditional (13), VT-Open/Close/Data (21–23), Authenticate (24), and RequestKey (25). AuthRequest is confirmed choice 34.
 
 Naming a service does not imply full payload decoding, reassembly, or device support. Existing object/property-reference and Who-Is detail decoding retain their documented scope.
 
-## Publication status
+## Published dependency packages
 
-The required lookup is present in the ACE [v0.19.2 GitHub release](https://github.com/ACE-IoT-Solutions/rusty-bacnet/releases/tag/v0.19.2), commit `2ace8da3`. The current crates.io `bacnet-*` packages end at 0.16.0 and do not contain it. The ACE release workflow only runs its crates.io job from `jscott3201/rusty-bacnet`, so publishing a GitHub release in the ACE fork does not publish those Rust crates.
+The ACE [v0.19.3 release](https://github.com/ACE-IoT-Solutions/rusty-bacnet/releases/tag/v0.19.3) publishes the Rust packages as `ace-bacnet-*` on crates.io. This crate selects all six decoding packages at exactly 0.19.3 using Cargo aliases, for example:
 
-This checkout pins the release tag for development and testing. Its six `bacnet-*` dependencies declare version 0.19.2 as well as their Git source. Cargo publication replaces Git dependencies with registry dependencies, so this package cannot be published to crates.io until compatible matching Rust packages are available there. Once they are, switch the dependencies to exact registry versions and refresh both lockfiles. Do not substitute 0.16.0 while claiming the new registry is present.
+```toml
+bacnet-types = { package = "ace-bacnet-types", version = "=0.19.3" }
+```
+
+The `bacnet_*` Rust imports stay unchanged. These are registry dependencies; no Git pins, local source checkout, or downstream manifest patches are required. Consumers that also directly depend on BACnet types should select the ACE packages consistently to avoid mixing type identities from separate packages.
 
 ## Public lookup without a packet
 
