@@ -60,6 +60,9 @@ pub fn anonymize_capture<R: Read + Seek, W: Write>(
     if options.mstp_network.is_some_and(|n| n == 0 || n == 65535) {
         return Err(invalid("MS/TP network must be 1–65534"));
     }
+    if options.bip6_network.is_some_and(|n| n == 0 || n == 65535) {
+        return Err(invalid("BACnet/IPv6 network must be 1–65534"));
+    }
     let start = reader.stream_position()?;
     stream::discover(&mut reader, map)?;
     reader.seek(io::SeekFrom::Start(start))?;

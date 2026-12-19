@@ -5,7 +5,6 @@ use std::io::{self, Cursor, Read};
 use std::net::{IpAddr, SocketAddr};
 use web_time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bacnet_bip_codec::{Bvll, decode as decode_bvll};
 use bacnet_npdu::Npdu;
 use bacnet_services::who_is::IAmRequest;
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
@@ -28,6 +27,11 @@ pub mod anonymize;
 mod capture;
 pub use capture::CaptureSkipReason;
 
+pub mod bvlc;
+pub use bvlc::{
+    BvlcBdtEntry, BvlcDetails, BvlcFdtEntry, BvlcFunction, BvlcMessage, BvlcNpduInfo,
+    BvlcObservation, BvlcStats,
+};
 pub mod corona_compat;
 pub mod mstp;
 pub mod observations;
@@ -38,7 +42,7 @@ pub use mstp::{
 pub use observations::{
     BacnetAddress, BacnetMessageKind, BacnetObjectReference, BacnetObservation,
     BacnetPropertyReference, BacnetRequestDetails, BacnetSegmentation, BacnetService,
-    BacnetServiceClass, BacnetWhoIsRange,
+    BacnetServiceClass, BacnetWhoIsRange, CaptureFrameContext,
 };
 
 /// A discovered BACnet device announced by I-Am.
@@ -172,6 +176,8 @@ pub struct Analyzer {
     /// A corrupted record length prevented locating later frames safely.
     pub capture_stopped_early: bool,
     pub bacnet_packets: u64,
+    /// BVLC envelope counters keyed by (wire type, function), separate from APDU counts.
+    pub bvlc_stats: BTreeMap<(u8, u8), BvlcStats>,
     pub modbus_messages: u64,
     /// Physical MS/TP link counters, scoped to capture, section and interface.
     pub mstp_buses: BTreeMap<MstpBusId, MstpBusStats>,
@@ -230,6 +236,7 @@ impl Analyzer {
             skipped_frame_reasons: BTreeMap::new(),
             capture_stopped_early: false,
             bacnet_packets: 0,
+            bvlc_stats: BTreeMap::new(),
             modbus_messages: 0,
             mstp_buses: BTreeMap::new(),
             mstp_tokens: BTreeMap::new(),
@@ -362,6 +369,12 @@ impl Analyzer {
                     )
                     .map(|mut observation| {
                         observation.timestamp = capture_timestamp;
+                        observation.context = CaptureFrameContext {
+                            capture: bus.capture,
+                            section: bus.section,
+                            interface: bus.interface,
+                            link_type: link.into(),
+                        };
                         CaptureObservation::BacnetIp(observation)
                     });
             }
@@ -538,60 +551,133 @@ impl Analyzer {
         outer_destination: SocketAddr,
         payload: &[u8],
     ) -> Option<BacnetObservation> {
-        let source = outer_source.ip();
-        let destination = outer_destination.ip();
-        let Ok(bvll) = decode_bvll(payload) else {
-            self.malformed_packets += 1;
-            return None;
-        };
-        self.bacnet_packets += 1;
+        let mut decoded = bvlc::decode(payload);
         let mut observation = BacnetObservation {
             timestamp: Some(self.observation_time),
             packet_index: self.total_packets,
+            context: CaptureFrameContext {
+                capture: 0,
+                section: 0,
+                interface: 0,
+                link_type: 0,
+            },
             source: BacnetAddress::ip(outer_source),
             destination: BacnetAddress::ip(outer_destination),
             outer_source,
             outer_destination,
-            message_kind: BacnetMessageKind::Bvll {
-                function: bvll.function().to_raw(),
-            },
+            message_kind: decoded
+                .observation
+                .function
+                .as_ref()
+                .map_or(BacnetMessageKind::MalformedBvll, |f| {
+                    BacnetMessageKind::Bvll { function: f.code }
+                }),
             service: None,
             invoke_id: None,
-            segmentation: BacnetSegmentation::default(),
+            segmentation: Default::default(),
             request_details: BacnetRequestDetails::NotApplicable,
             who_is_range: None,
+            bvlc: None,
         };
-        let (npdu_bytes, origin, broadcast, forwarded) = match bvll {
-            Bvll::OriginalUnicastNpdu(data) => (data, source.to_string(), false, false),
-            Bvll::OriginalBroadcastNpdu(data) | Bvll::DistributeBroadcastToNetwork(data) => {
-                (data, source.to_string(), true, false)
+        if let (Some(kind), Some(function)) = (
+            decoded.observation.bvlc_type,
+            decoded.observation.function.as_ref(),
+        ) {
+            let stats = self.bvlc_stats.entry((kind, function.code)).or_default();
+            stats.packets += 1;
+            stats.bytes += payload.len() as u64;
+            stats.malformed += u64::from(matches!(
+                decoded.observation.details,
+                BvlcDetails::Malformed { .. }
+            ));
+            stats.unsupported += u64::from(matches!(
+                decoded.observation.details,
+                BvlcDetails::Unsupported { .. }
+            ));
+        }
+        if !matches!(decoded.observation.details, BvlcDetails::Decoded(_)) {
+            if matches!(decoded.observation.details, BvlcDetails::Malformed { .. }) {
+                self.malformed_packets += 1;
+                observation.message_kind = BacnetMessageKind::MalformedBvll;
             }
-            Bvll::ForwardedNpdu { origin, npdu } => {
-                observation.source = BacnetAddress::ip(SocketAddr::V4(origin));
-                (npdu, origin.ip().to_string(), true, true)
-            }
-            other => {
-                self.observe(
-                    "bacnet",
-                    source.to_string(),
-                    destination.to_string(),
-                    format!("bvll_{}", other.function().to_raw()),
-                    TrafficFlags::default(),
-                );
+            observation.bvlc = Some(decoded.observation);
+            return Some(observation);
+        }
+        self.bacnet_packets += 1;
+        if let Some(source) = decoded.observation.source_vmac {
+            observation.source = BacnetAddress::Station {
+                network: None,
+                mac: source.to_vec(),
+            };
+        } else if let Some(origin) = decoded.origin {
+            observation.source = BacnetAddress::ip(origin);
+        }
+        let destination = if let Some(destination) = decoded.observation.destination_vmac {
+            observation.destination = BacnetAddress::Station {
+                network: None,
+                mac: destination.to_vec(),
+            };
+            format!("bip6:{}", hex_mac(&destination))
+        } else {
+            outer_destination.ip().to_string()
+        };
+        let origin = decoded.observation.source_vmac.map_or_else(
+            || decoded.origin.unwrap_or(outer_source).ip().to_string(),
+            |vmac| format!("bip6:{}", hex_mac(&vmac)),
+        );
+        let broadcast = decoded.broadcast
+            || (decoded.observation.destination_vmac.is_none()
+                && (outer_destination.ip().is_multicast()
+                    || outer_destination.ip() == IpAddr::V4(std::net::Ipv4Addr::BROADCAST)));
+        if broadcast {
+            observation.destination = BacnetAddress::LocalBroadcast;
+        }
+        let Some(npdu_bytes) = decoded.npdu else {
+            self.observe(
+                "bacnet",
+                origin,
+                destination.clone(),
+                decoded.observation.counter_name(),
+                TrafficFlags {
+                    broadcast,
+                    forwarded: decoded.forwarded,
+                    broadcast_peer: broadcast.then(|| format!("broadcast@{destination}")),
+                    ..Default::default()
+                },
+            );
+            observation.bvlc = Some(decoded.observation);
+            return Some(observation);
+        };
+        let npdu = match Npdu::decode(npdu_bytes) {
+            Ok(npdu) => npdu,
+            Err(error) => {
+                self.malformed_packets += 1;
+                if let (Some(kind), Some(function)) = (
+                    decoded.observation.bvlc_type,
+                    decoded.observation.function.as_ref(),
+                ) {
+                    self.bvlc_stats
+                        .entry((kind, function.code))
+                        .or_default()
+                        .npdu_errors += 1;
+                }
+                decoded.observation.npdu_error = Some(error.to_string());
+                observation.bvlc = Some(decoded.observation);
                 return Some(observation);
             }
         };
-        let Ok(npdu) = Npdu::decode(npdu_bytes) else {
-            self.malformed_packets += 1;
-            return None;
-        };
+        if let Some(info) = &mut decoded.observation.npdu {
+            info.header_length = Some(npdu_bytes.len() - npdu.payload.len());
+            info.payload_length = Some(npdu.payload.len());
+        }
+        observation.bvlc = Some(decoded.observation);
         Some(self.decode_npdu(
             npdu,
             observation,
             origin,
-            destination.to_string(),
+            destination,
             broadcast,
-            forwarded,
+            decoded.forwarded,
         ))
     }
 

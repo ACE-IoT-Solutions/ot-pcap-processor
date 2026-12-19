@@ -488,6 +488,14 @@ fn streaming_pcap_and_pcapng_keep_packet_indices_timestamps_counters_and_repeats
         let mut seen = 0;
         analyzer
             .read_capture_observations(capture.as_slice(), |state, observation| {
+                if observation.message_kind == BacnetMessageKind::MalformedBvll {
+                    assert_eq!(observation.packet_index, 1);
+                    assert!(matches!(
+                        observation.bvlc.as_ref().unwrap().details,
+                        ot_pcap_processor::BvlcDetails::Malformed { .. }
+                    ));
+                    return Ok(());
+                }
                 assert_eq!(observation.packet_index, 2 + seen);
                 assert_eq!(observation.timestamp, Some(first_time + step * seen as u32));
                 assert!(observation.is_complete_request());

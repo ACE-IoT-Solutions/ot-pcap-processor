@@ -1,6 +1,7 @@
 Captured frames: 2
 Decoded messages: 2 (BACnet packets: 1, Modbus messages: 1)
 Malformed or incomplete messages: 0
+BVLC 0x81 original_broadcast_npdu: 1 packets (0 malformed, 0 unsupported, 0 NPDU errors)
 BACnet devices: 0  Modbus units: 1  Conversations: 2
 Topology nodes: 5  gateway links: 1
   bacnet/10.0.0.1 sent: 1  received: 0

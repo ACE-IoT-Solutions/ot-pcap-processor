@@ -74,6 +74,7 @@ pub enum BacnetMessageKind {
         function: u8,
     },
     /// The APDU header could not be decoded; details contain the error.
+    MalformedBvll,
     MalformedApdu {
         pdu_type: Option<u8>,
     },
@@ -189,6 +190,16 @@ pub enum BacnetWhoIsRange {
     Bounded { low_limit: u32, high_limit: u32 },
 }
 
+/// Capture-local identity, including the original link type. All-zero capture,
+/// section and interface indexes identify direct frame ingestion.
+#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureFrameContext {
+    pub capture: u64,
+    pub section: u64,
+    pub interface: u32,
+    pub link_type: u32,
+}
+
 /// One captured BACnet PDU. Observations are not transaction-deduplicated.
 #[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BacnetObservation<Endpoint = SocketAddr> {
@@ -196,6 +207,7 @@ pub struct BacnetObservation<Endpoint = SocketAddr> {
     pub timestamp: Option<Duration>,
     /// One-based frame index over this Analyzer's lifetime, including non-BACnet frames.
     pub packet_index: u64,
+    pub context: CaptureFrameContext,
     pub source: BacnetAddress,
     pub destination: BacnetAddress,
     /// Captured link endpoints, retaining the router or BBMD's identity.
@@ -210,6 +222,8 @@ pub struct BacnetObservation<Endpoint = SocketAddr> {
     /// Present for valid Who-Is parameters, including explicitly unbounded queries.
     /// None for other services or malformed Who-Is; inspect request_details for errors.
     pub who_is_range: Option<BacnetWhoIsRange>,
+    /// The outer BVLC envelope for IP traffic; absent on native MS/TP.
+    pub bvlc: Option<crate::BvlcObservation>,
 }
 
 impl<Endpoint> BacnetObservation<Endpoint> {

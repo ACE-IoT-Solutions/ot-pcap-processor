@@ -9,6 +9,7 @@ pub struct AnonymizeFileOptions {
     pub ipv4_prefix: Option<u8>,
     pub ipv6_prefix: Option<u8>,
     pub mstp_network: Option<u16>,
+    pub bip6_network: Option<u16>,
     pub device_ids: bool,
     pub ethernet_networks: Vec<u16>,
     pub bacnet_ports: Vec<u16>,
@@ -25,6 +26,7 @@ pub fn anonymize_file(
         ipv4_prefix,
         ipv6_prefix,
         mstp_network,
+        bip6_network,
         device_ids,
         ethernet_networks,
         bacnet_ports,
@@ -139,6 +141,7 @@ pub fn anonymize_file(
     let mut temporary = tempfile::NamedTempFile::new_in(output.parent().unwrap())?;
     let options = AnonymizeOptions {
         mstp_network,
+        bip6_network,
         bacnet_ports,
     };
     let report = anonymize_capture(

@@ -177,6 +177,7 @@ impl PythonAnalyzer {
                 "sources": a.sources.iter().map(|((protocol,address),s)| json!({"protocol":protocol,"address":address,"packets":s.packets,"broadcasts":s.broadcasts,"routed":s.routed,"forwarded":s.forwarded,"messages":s.messages})).collect::<Vec<_>>(),
                 "devices": a.devices.values().map(|d| json!({"instance":d.instance,"vendor_id":d.vendor_id,"address":d.address,"network":d.network})).collect::<Vec<_>>(),
                 "edges": a.edges.iter().map(|((protocol,source,destination),count)| json!({"protocol":protocol,"source":source,"destination":destination,"count":count})).collect::<Vec<_>>(),
+                "bvlc_functions": a.bvlc_stats.iter().map(|((kind,code),stats)| json!({"bvlc_type":kind,"function":crate::BvlcFunction::lookup(*kind,*code),"stats":stats})).collect::<Vec<_>>(),
                 "mstp_buses": a.mstp_buses.iter().map(|(bus,stats)| json!({"bus":bus,"stats":stats})).collect::<Vec<_>>()
             }),
         )
@@ -261,7 +262,7 @@ impl PythonMap {
 }
 
 #[pyfunction]
-#[pyo3(signature = (input, output, *, map_path = None, subnets = None, ipv4_prefix = None, ipv6_prefix = None, mstp_network = None, device_ids = false, ethernet_networks = None, bacnet_ports = None))]
+#[pyo3(signature = (input, output, *, map_path = None, subnets = None, ipv4_prefix = None, ipv6_prefix = None, mstp_network = None, bip6_network = None, device_ids = false, ethernet_networks = None, bacnet_ports = None))]
 #[allow(clippy::too_many_arguments)]
 fn anonymize_capture(
     py: Python<'_>,
@@ -272,6 +273,7 @@ fn anonymize_capture(
     ipv4_prefix: Option<u8>,
     ipv6_prefix: Option<u8>,
     mstp_network: Option<u16>,
+    bip6_network: Option<u16>,
     device_ids: bool,
     ethernet_networks: Option<Vec<u16>>,
     bacnet_ports: Option<Vec<u16>>,
@@ -284,6 +286,7 @@ fn anonymize_capture(
         ipv4_prefix,
         ipv6_prefix,
         mstp_network,
+        bip6_network,
         device_ids,
         ethernet_networks: ethernet_networks.unwrap_or_default(),
         bacnet_ports: bacnet_ports.unwrap_or_else(|| vec![47808]),
@@ -315,10 +318,26 @@ fn service_name(choice: u8, confirmed: bool) -> String {
     crate::BacnetService::lookup(class, choice).name
 }
 
+#[pyfunction]
+fn bvlc_function_name(bvlc_type: u8, function: u8) -> String {
+    crate::BvlcFunction::lookup(bvlc_type, function).name
+}
+
+#[pyfunction]
+fn decode_bvlc(py: Python<'_>, data: Vec<u8>) -> PyResult<Py<PyAny>> {
+    let metadata = py.detach(|| crate::BvlcObservation::decode(&data));
+    object(
+        py,
+        serde_json::to_value(metadata).map_err(|e| PyValueError::new_err(e.to_string()))?,
+    )
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_cli, m)?)?;
     m.add_function(wrap_pyfunction!(service_name, m)?)?;
+    m.add_function(wrap_pyfunction!(bvlc_function_name, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_bvlc, m)?)?;
     m.add_class::<PythonAnalyzer>()?;
     m.add_class::<PythonMap>()?;
     m.add_function(wrap_pyfunction!(anonymize_capture, m)?)?;

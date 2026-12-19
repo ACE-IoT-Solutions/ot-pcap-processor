@@ -20,6 +20,10 @@ anonymize_capture("second.pcap", "second-anonymous.pcap", map_path="site-map.jso
 
 See [the Python API guide](docs/python.md) for streaming observations, map management, and graph exports.
 
+## BVLC control and data traffic
+
+IPv4 and IPv6 BVLC observations expose all 24 defined functions, including BBMD tables, foreign-device registration, result codes, forwarded senders, and VMAC resolution. The envelope stays available alongside decoded application traffic. Rust, Python, and Wasm consumers share the same API; see the [BVLC integration and migration guide](docs/bvlc.md).
+
 ## Install
 
 Install the published release from PyPI:
@@ -114,7 +118,7 @@ Modbus/TCP clients and servers are separate nodes. A significant Unit ID (1–24
 
 Malformed packet records, snapshot-truncated packets, invalid timestamps, unknown PCAPNG interface references, and wholly undecodable frames are skipped. Processing resumes at the next trustworthy record boundary, and the CLI summary prints a warning with the skipped-frame total and a reason breakdown. Graph/RDF and OTLP exports still contain the successfully processed traffic. Library callers can inspect `Analyzer::skipped_frames` and `skipped_frame_reasons`; OTLP exposes `ot_skipped_frames_total` and `ot_skipped_frames_by_reason_total` when frames were skipped.
 
-A truncated final record is counted once and preserves the earlier results. If a corrupted length makes the next boundary unknowable, the reader preserves preceding results and sets `capture_stopped_early`; the summary warns that the number of remaining frames is unknown. Invalid file headers, invalid section/interface metadata, real input I/O errors, and callback errors remain errors. Skipped records break pending MS/TP token chains so a missing token cannot produce a misleading complete rotation. The per-packet callback runs for skipped records with updated counters; observation callbacks receive only decoded observations (including the existing MS/TP link error events).
+A truncated final record is counted once and preserves the earlier results. If a corrupted length makes the next boundary unknowable, the reader preserves preceding results and sets `capture_stopped_early`; the summary warns that the number of remaining frames is unknown. Invalid file headers, invalid section/interface metadata, real input I/O errors, and callback errors remain errors. Skipped records break pending MS/TP token chains so a missing token cannot produce a misleading complete rotation. The per-packet callback runs for skipped records with updated counters; observation callbacks also expose malformed BVLC envelopes and MS/TP link error events when their metadata can be recovered.
 
 ### Validate Corona RDF
 
