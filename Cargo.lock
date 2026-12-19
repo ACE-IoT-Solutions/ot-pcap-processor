@@ -3,6 +3,60 @@
 version = 4
 
 [[package]]
+name = "ace-bacnet-bip-codec"
+version = "0.19.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b19209be9378654b7bd876dcfb0df6a0f81c80324dd82ac8fe5a68d27bdfb9f9"
+
+[[package]]
+name = "ace-bacnet-encoding"
+version = "0.19.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9e97d93a10e669b7f46a96de84bf3388622ffc0ae7be60b99a6449f802bdec1"
+dependencies = [
+ "ace-bacnet-npdu",
+ "ace-bacnet-types",
+ "bytes",
+ "tracing",
+]
+
+[[package]]
+name = "ace-bacnet-mstp-codec"
+version = "0.19.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1abb34fa759ccea6a522fbade4ea4c00f0273d85cd8ad0cfec72ee5b7567108"
+
+[[package]]
+name = "ace-bacnet-npdu"
+version = "0.19.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ad61da00d93090ca4a8c2377908daf250d63b5218a12d186f7cc01221f18cce"
+
+[[package]]
+name = "ace-bacnet-services"
+version = "0.19.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a08ad10407de08de67f6528078dbebed3b8769fd119b6d1ba80b35f6b89624a9"
+dependencies = [
+ "ace-bacnet-encoding",
+ "ace-bacnet-types",
+ "bytes",
+]
+
+[[package]]
+name = "ace-bacnet-types"
+version = "0.19.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecfc25f644ec6660170057aa1f5db8092cc4e79d1ceea3cbe2b9d8e8c8bdce0e"
+dependencies = [
+ "ace-bacnet-npdu",
+ "bitflags",
+ "libc",
+ "smallvec",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -63,59 +117,6 @@ name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
-
-[[package]]
-name = "bacnet-bip-codec"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a6f564ed295aee3f3e6aef0989e684411188ed30d0dac095ee59fb1e9935275"
-
-[[package]]
-name = "bacnet-encoding"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c744a21eba8a7b9757f79205904ec95780b54dfd19d054587e15ac0f7495b1"
-dependencies = [
- "bacnet-npdu",
- "bacnet-types",
- "bytes",
- "tracing",
-]
-
-[[package]]
-name = "bacnet-mstp-codec"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2da5ed87470e70e6bfe663365b8e555594cb43d1f10d75058ed67934a42664f2"
-
-[[package]]
-name = "bacnet-npdu"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b06ccbd52cdf6464ab18874b1801ce9252a0ab87999c114d0b52c91d9fe2892"
-
-[[package]]
-name = "bacnet-services"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7c85f489df0874c2ca3b09c198331de78136cc788e918f695bb97496643ff98"
-dependencies = [
- "bacnet-encoding",
- "bacnet-types",
- "bytes",
-]
-
-[[package]]
-name = "bacnet-types"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a03881d5c082b44b542f32b3fb76fbead43596a0978155b41f4e7c5dadfb69ce"
-dependencies = [
- "bacnet-npdu",
- "bitflags",
- "smallvec",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "base64"
@@ -640,14 +641,14 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ot-pcap-processor"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
- "bacnet-bip-codec",
- "bacnet-encoding",
- "bacnet-mstp-codec",
- "bacnet-npdu",
- "bacnet-services",
- "bacnet-types",
+ "ace-bacnet-bip-codec",
+ "ace-bacnet-encoding",
+ "ace-bacnet-mstp-codec",
+ "ace-bacnet-npdu",
+ "ace-bacnet-services",
+ "ace-bacnet-types",
  "clap",
  "etherparse",
  "getrandom 0.4.3",

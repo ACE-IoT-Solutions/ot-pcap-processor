@@ -87,25 +87,40 @@ pub struct BacnetService {
     pub name: String,
 }
 
+/// Confirmed and unconfirmed choices use separate wire-number spaces.
+pub use bacnet_types::enums::ServiceClass as BacnetServiceClass;
+
 impl BacnetService {
-    fn confirmed(choice: ConfirmedServiceChoice) -> Self {
+    /// Look up a service without decoding a packet. Uses the upstream BACnet 2024
+    /// registry, including historical choices, and preserves unknown numeric codes.
+    ///
+    /// ```
+    /// use ot_pcap_processor::{BacnetService, BacnetServiceClass};
+    /// assert_eq!(BacnetService::lookup(BacnetServiceClass::Confirmed, 6).name, "atomic_read_file");
+    /// assert_eq!(BacnetService::lookup(BacnetServiceClass::Unconfirmed, 2).name, "unconfirmed_cov_notification");
+    /// ```
+    pub fn lookup(class: BacnetServiceClass, choice: u8) -> Self {
         Self {
-            choice: choice.to_raw(),
-            name: choice
-                .name()
+            choice,
+            name: class
+                .name(choice)
                 .map(str::to_ascii_lowercase)
-                .unwrap_or_else(|| format!("unknown_confirmed_{}", choice.to_raw())),
+                .unwrap_or_else(|| {
+                    let class = match class {
+                        BacnetServiceClass::Confirmed => "confirmed",
+                        BacnetServiceClass::Unconfirmed => "unconfirmed",
+                    };
+                    format!("unknown_{class}_{choice}")
+                }),
         }
     }
 
+    fn confirmed(choice: ConfirmedServiceChoice) -> Self {
+        Self::lookup(BacnetServiceClass::Confirmed, choice.to_raw())
+    }
+
     fn unconfirmed(choice: UnconfirmedServiceChoice) -> Self {
-        Self {
-            choice: choice.to_raw(),
-            name: choice
-                .name()
-                .map(str::to_ascii_lowercase)
-                .unwrap_or_else(|| format!("unknown_unconfirmed_{}", choice.to_raw())),
-        }
+        Self::lookup(BacnetServiceClass::Unconfirmed, choice.to_raw())
     }
 }
 
@@ -245,15 +260,12 @@ impl<'a> DecodedMessage<'a> {
                         decoded.invoke_id = Some(request.invoke_id);
                         decoded.segmentation.segmented_response_accepted =
                             Some(request.segmented_response_accepted);
-                        decoded.legacy_name =
-                            super::confirmed_name("request", request.service_choice.to_raw());
                         decoded.details =
                             decode_references(request.service_choice.to_raw(), parameters);
                     }
                     ApduHeader::UnconfirmedRequest(service) => {
                         decoded.kind = BacnetMessageKind::UnconfirmedRequest;
                         decoded.service = Some(BacnetService::unconfirmed(service));
-                        decoded.legacy_name = super::unconfirmed_name(service.to_raw());
                         decoded.details = BacnetRequestDetails::Unsupported;
                         if service.to_raw() == 8 {
                             match WhoIsRequest::decode(parameters) {
@@ -290,10 +302,6 @@ impl<'a> DecodedMessage<'a> {
                         };
                         decoded.service = Some(BacnetService::confirmed(service_choice));
                         decoded.invoke_id = Some(invoke_id);
-                        decoded.legacy_name = super::confirmed_name(
-                            if error { "error" } else { "response" },
-                            service_choice.to_raw(),
-                        );
                     }
                     ApduHeader::Reject { invoke_id, .. } | ApduHeader::Abort { invoke_id, .. } => {
                         decoded.kind = if matches!(header, ApduHeader::Reject { .. }) {
@@ -309,7 +317,7 @@ impl<'a> DecodedMessage<'a> {
             }
             Err(error) => {
                 // The borrowed header profile refuses segmented PDUs and the two ACK-only
-                // types. Use the full codec for those, keeping legacy counter names intact.
+                // types. Use the full codec for those, preserving service identity in aggregate counters.
                 let fallback = payload.first().is_some_and(|b| {
                     matches!(b >> 4, 2 | 4) || (matches!(b >> 4, 0 | 3) && b & 8 != 0)
                 });
@@ -362,6 +370,27 @@ impl<'a> DecodedMessage<'a> {
                     _ => {}
                 }
             }
+        }
+        // Reuse the decoded service identity for every service-bearing PDU,
+        // including ACKs and fragments handled by the full-codec fallback.
+        if let Some(service) = &decoded.service {
+            let suffix = match decoded.kind {
+                BacnetMessageKind::ConfirmedRequest => Some("request"),
+                BacnetMessageKind::SimpleAck | BacnetMessageKind::ComplexAck => Some("response"),
+                BacnetMessageKind::Error => Some("error"),
+                _ => None,
+            };
+            decoded.legacy_name = suffix.map_or_else(
+                || service.name.clone(),
+                |suffix| {
+                    let fragment = if decoded.segmentation.segmented {
+                        "_fragment"
+                    } else {
+                        ""
+                    };
+                    format!("{}_{suffix}{fragment}", service.name)
+                },
+            );
         }
         decoded
     }

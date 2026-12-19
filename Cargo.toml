@@ -1,6 +1,6 @@
 [package]
 name = "ot-pcap-processor"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96.1"
@@ -32,12 +32,12 @@ python-extension = ["python", "pyo3/extension-module"]
 
 [dependencies]
 pyo3 = { version = "0.29.3", optional = true, features = ["abi3-py39"] }
-bacnet-bip-codec = "=0.14.0"
-bacnet-encoding = "=0.14.0"
-bacnet-mstp-codec = "=0.14.0"
-bacnet-npdu = "=0.14.0"
-bacnet-services = "=0.14.0"
-bacnet-types = "=0.14.0"
+bacnet-bip-codec = { package = "ace-bacnet-bip-codec", version = "=0.19.3" }
+bacnet-encoding = { package = "ace-bacnet-encoding", version = "=0.19.3" }
+bacnet-mstp-codec = { package = "ace-bacnet-mstp-codec", version = "=0.19.3" }
+bacnet-npdu = { package = "ace-bacnet-npdu", version = "=0.19.3" }
+bacnet-services = { package = "ace-bacnet-services", version = "=0.19.3" }
+bacnet-types = { package = "ace-bacnet-types", version = "=0.19.3" }
 clap = { version = "4.5", features = ["derive"], optional = true }
 etherparse = "0.19"
 getrandom = { version = "0.4", optional = true }

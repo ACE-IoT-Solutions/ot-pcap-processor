@@ -54,3 +54,13 @@ pub fn untimestamped_ingestion() -> bool {
     );
     analyzer.decoded_packets == 1
 }
+
+#[wasm_bindgen]
+pub fn service_name(confirmed: bool, choice: u8) -> String {
+    let class = if confirmed {
+        ot_pcap_processor::BacnetServiceClass::Confirmed
+    } else {
+        ot_pcap_processor::BacnetServiceClass::Unconfirmed
+    };
+    ot_pcap_processor::BacnetService::lookup(class, choice).name
+}

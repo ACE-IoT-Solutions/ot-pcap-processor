@@ -2,6 +2,18 @@
 
 Install with `python -m pip install ot-pcap-processor`. Linux x86_64 and macOS arm64 wheels support CPython 3.9–3.15 using the stable ABI; other platforms require a source build with Rust 1.96.1 or newer. Wheels include the `ot-pcap-processor` console command. There are no Python runtime dependencies.
 
+## Service names
+
+```python
+from ot_pcap_processor import service_name
+
+assert service_name(6, confirmed=True) == "atomic_read_file"
+assert service_name(2, confirmed=False) == "unconfirmed_cov_notification"
+assert service_name(34, confirmed=True) == "auth_request"
+```
+
+The lookup requires no capture and shares the registry used by observations and counters. Unknown choices return `unknown_confirmed_N` or `unknown_unconfirmed_N`. Choice values must fit in a byte. See [service-name coverage](service-names.md) for the BACnet 2024 baseline, historical choices, and renamed aggregate counters.
+
 ## Analysis
 
 ```python

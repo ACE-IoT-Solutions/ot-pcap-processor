@@ -62,6 +62,8 @@ By default, BACnet object identifiers, application strings and property values a
 
 Rust callers can use `anonymize::anonymize_capture` with `AnonymizationMap::load`/`save` and inspect `AnonymizationReport` for written/skipped counts and reasons. The map stores unique identities and network assignments; packet processing retains one bounded capture record at a time.
 
+Service names are available without a capture through `BacnetService::lookup(BacnetServiceClass::Confirmed, 6)` in Rust and `service_name(6, confirmed=True)` in Python. Observations and aggregate counters share the same BACnet 2024 registry, including historical names. See [service-name coverage and migration](docs/service-names.md).
+
 ## WebAssembly and portable Rust
 
 Wasm adapters can depend on the published crate with `default-features = false`; CLI/networking dependencies are optional. See [the Wasm guide](docs/wasm.md) for feature selection, in-memory anonymization, and Who-Is instance bounds. Native CLI and Python builds keep their existing defaults.
@@ -212,7 +214,7 @@ The local example uses host networking and grants `NET_RAW` and `NET_ADMIN` for 
 OTLP exports include per-node sent and received counts, per-source and per-edge decoded message counts, BACnet broadcast/routed/forwarded counts, BACnet service counters, Modbus request/response/exception counters, topology nodes and gateway links, discovered BACnet device and Modbus unit gauges, and malformed input counts. Counters describe what this process has observed; they reset when it restarts. The topology and per-source BACnet counters draw on the earlier Corona PCAP processor and packet-capture agent designs.
 
 - Input is uncompressed PCAP or PCAPNG. PCAPNG Enhanced, Simple, and legacy Packet Blocks are supported, including multiple interfaces and sections. Per-interface timestamp resolution and offset are applied to Enhanced and legacy Packet Blocks. Simple Packet Blocks have no timestamp; they use the preceding packet's timestamp in that section, or the current clock if there is none. Ethernet, raw IPv4/IPv6, Linux cooked v1/v2, and BSD loopback link types are supported.
-- BACnet/IP BVLL, NPDU, APDU headers, and I-Am use the published upstream `rusty-bacnet` 0.14.0 crates. The used APIs match the ACE fork, so no fork patch is required for this release.
+- BACnet decoding uses the published ACE `rusty-bacnet` 0.19.3 crates (`ace-bacnet-*`), selected together with Cargo aliases that preserve the `bacnet_*` library imports. See [service-name integration](docs/service-names.md).
 - Modbus/TCP MBAP and PDU decoding use `rustmod-core`. The TCP assembler handles in-order segments, overlap, retransmission, and multiple ADUs in one segment. Out-of-order gaps reset the pending flow instead of reordering traffic.
 - BACnet segmented APDUs are classified but not reassembled. BACnet/SC, directly captured MS/TP, and BACnet/IPv6 BVLL are outside this version.
 
