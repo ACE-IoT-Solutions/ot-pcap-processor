@@ -148,6 +148,11 @@ fn data_frames_share_request_reference_decoding_and_preserve_router_macs() {
     npdu.extend_from_slice(&[0, 1, 42, 12, 0x0c, 0, 0, 0x0b, 0xb9, 0x19, 85]);
     let frame = mstp(ingest(&mut analyzer, &wire(5, 58, 0, &npdu), 9));
     let payload = frame.bacnet.unwrap();
+    assert!(payload.bvlc.is_none());
+    assert_eq!(payload.context.capture, frame.bus.capture);
+    assert_eq!(payload.context.section, frame.bus.section);
+    assert_eq!(payload.context.interface, frame.bus.interface);
+    assert_eq!(payload.context.link_type, u32::from(DataLink::BACNET_MS_TP));
     assert_eq!(payload.message_kind, BacnetMessageKind::ConfirmedRequest);
     assert_eq!(payload.service.as_ref().unwrap().choice, 12);
     assert_eq!(payload.invoke_id, Some(42));

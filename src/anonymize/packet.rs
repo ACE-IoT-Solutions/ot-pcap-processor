@@ -10,6 +10,8 @@ use std::{
 pub struct AnonymizeOptions {
     /// Original BACnet network number of native MS/TP traffic, when known.
     pub mstp_network: Option<u16>,
+    /// Original local BACnet/IPv6 network, for shared native/routed VMAC assignments.
+    pub bip6_network: Option<u16>,
     pub bacnet_ports: Vec<u16>,
 }
 
@@ -71,6 +73,15 @@ pub(crate) fn infer(map: &mut AnonymizationMap, link: DataLink, frame: &[u8]) ->
         return Ok(());
     }
     let udp = &ip[header..];
+    if let Ok(
+        bacnet_bip_codec::Bvll::WriteBroadcastDistributionTable(entries)
+        | bacnet_bip_codec::Bvll::ReadBroadcastDistributionTableAck(entries),
+    ) = bacnet_bip_codec::decode(&udp[8..])
+    {
+        for entry in entries.iter() {
+            map.infer_ipv4_mask(*entry.address.ip(), entry.mask)?;
+        }
+    }
     let ethernet_broadcast = link == DataLink::ETHERNET && frame[..6] == [255; 6];
     let bacnet_broadcast = udp.len() >= 10 && udp[8..10] == [0x81, 0x0b];
     if ethernet_broadcast || bacnet_broadcast {
@@ -281,8 +292,10 @@ fn transport(
                 || options.bacnet_ports.contains(&port)
                 || options.bacnet_ports.contains(&target)
                 || (bytes.get(8) == Some(&0x81) && bacnet_bip_codec::decode(&bytes[8..]).is_ok())
+                || (bytes.get(8) == Some(&0x82)
+                    && bacnet_bip_codec::ipv6::decode(&bytes[8..]).is_ok())
             {
-                bvll(map, &mut bytes[8..])?;
+                bvll(map, options, &mut bytes[8..])?;
             }
             6
         }
@@ -368,7 +381,14 @@ pub(crate) fn checksum(bytes: &[u8]) -> u16 {
     !(sum as u16)
 }
 
-fn bvll(map: &mut AnonymizationMap, bytes: &mut [u8]) -> io::Result<()> {
+fn bvll(
+    map: &mut AnonymizationMap,
+    options: &AnonymizeOptions,
+    bytes: &mut [u8],
+) -> io::Result<()> {
+    if bytes.first() == Some(&0x82) {
+        return bvll6(map, options, bytes);
+    }
     bacnet_bip_codec::decode(bytes).map_err(invalid)?;
     match bytes[1] {
         4 => {
@@ -387,6 +407,40 @@ fn bvll(map: &mut AnonymizationMap, bytes: &mut [u8]) -> io::Result<()> {
         _ => Err(invalid("unsupported BVLL function")),
     }
 }
+fn bvll6(
+    map: &mut AnonymizationMap,
+    options: &AnonymizeOptions,
+    bytes: &mut [u8],
+) -> io::Result<()> {
+    bacnet_bip_codec::ipv6::decode(bytes).map_err(invalid)?;
+    let source = map.map_routed(options.bip6_network, &bytes[4..7])?;
+    bytes[4..7].copy_from_slice(&source);
+    match bytes[1] {
+        0 | 6 | 9 => Ok(()),
+        1 | 3 | 5 | 7 => {
+            let target = map.map_routed(options.bip6_network, &bytes[7..10])?;
+            bytes[7..10].copy_from_slice(&target);
+            if bytes[1] == 1 {
+                npdu(map, &mut bytes[10..])
+            } else {
+                Ok(())
+            }
+        }
+        2 | 12 => npdu(map, &mut bytes[7..]),
+        4 => {
+            let target = map.map_routed(options.bip6_network, &bytes[7..10])?;
+            bytes[7..10].copy_from_slice(&target);
+            patch_ip(map, &mut bytes[10..26])
+        }
+        8 => {
+            patch_ip(map, &mut bytes[7..23])?;
+            npdu(map, &mut bytes[25..])
+        }
+        10 => patch_ip(map, &mut bytes[7..23]),
+        _ => Err(invalid("unsupported IPv6 BVLC function")),
+    }
+}
+
 fn network_number(map: &mut AnonymizationMap, bytes: &mut [u8]) -> io::Result<()> {
     need(bytes, 2)?;
     let value = map.map_network(u16_at(bytes, 0))?;

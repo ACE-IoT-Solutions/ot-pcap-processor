@@ -64,3 +64,12 @@ pub fn service_name(confirmed: bool, choice: u8) -> String {
     };
     ot_pcap_processor::BacnetService::lookup(class, choice).name
 }
+
+#[wasm_bindgen]
+pub fn bvlc_function_name(kind: u8, code: u8) -> String {
+    ot_pcap_processor::BvlcFunction::lookup(kind, code).name
+}
+#[wasm_bindgen]
+pub fn decode_bvlc(bytes: &[u8]) -> String {
+    serde_json::to_string(&ot_pcap_processor::BvlcObservation::decode(bytes)).unwrap()
+}

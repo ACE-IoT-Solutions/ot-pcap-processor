@@ -84,3 +84,21 @@ for (const [confirmed, choice, name] of [
   [true,255,'unknown_confirmed_255'], [false,255,'unknown_unconfirmed_255'],
 ]) assert.equal(wasm.service_name(confirmed, choice), name);
 console.log('Wasm service registry includes BACnet 2024 and historical names.');
+
+assert.equal(wasm.bvlc_function_name(0x81,1), 'write_broadcast_distribution_table');
+assert.equal(wasm.bvlc_function_name(0x82,1), 'original_unicast_npdu');
+const vmac = [1,2,3], target = [4,5,6], npdu = [1,0,0x10,8];
+const original6 = [0x20,1,0x0d,0xb8,...Array(11).fill(0),3,0xba,0xc1];
+const bdt = [192,0,2,1,0xba,0xc1,255,255,0,0], fdt = [192,0,2,2,0xba,0xc2,0,60,0,40];
+const bv4 = [[0,[0xbe,0xef]],[1,bdt],[2,[]],[3,bdt],[4,[192,0,2,3,0xba,0xc3,...npdu]],[5,[0,120]],[6,[]],[7,fdt],[8,[192,0,2,4,0xba,0xc4]],[9,npdu],[10,npdu],[11,npdu]];
+const bv6 = [[0,[...vmac,0xbe,0xef]],[1,[...vmac,...target,...npdu]],[2,[...vmac,...npdu]],[3,[...vmac,...target]],[4,[...vmac,...target,...original6]],[5,[...vmac,...target]],[6,vmac],[7,[...vmac,...target]],[8,[...vmac,...original6,...npdu]],[9,[...vmac,0,120]],[10,[...vmac,...original6]],[12,[...vmac,...npdu]]];
+function bvlcWire(kind, code, body) { const length=body.length+4; return new Uint8Array([kind,code,length>>8,length&255,...body]); }
+for(const [kind, cases] of [[0x81,bv4],[0x82,bv6]]) for(const [code,body] of cases) {
+  const metadata=JSON.parse(wasm.decode_bvlc(bvlcWire(kind,code,body)));
+  assert.equal(metadata.details.status,'decoded'); assert.equal(metadata.function.code,code);
+  assert.equal(metadata.function.name,wasm.bvlc_function_name(kind,code));
+}
+assert.equal(JSON.parse(wasm.decode_bvlc(new Uint8Array([0x82]))).details.status,'malformed');
+assert.equal(JSON.parse(wasm.decode_bvlc(bvlcWire(0x82,11,[1,2,3]))).details.status,'unsupported');
+assert.equal(JSON.parse(wasm.decode_bvlc(bvlcWire(0x81,0,[0xbe,0xef]))).details.data.code,0xbeef);
+console.log('Wasm BVLC checks passed for all 24 defined IPv4/IPv6 functions and malformed/unknown cases.');

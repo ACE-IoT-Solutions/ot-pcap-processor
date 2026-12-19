@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from ot_pcap_processor import (
-    Analyzer, AnonymizationMap, analyze_capture, anonymize_capture, service_name, __version__,
+    Analyzer, AnonymizationMap, analyze_capture, anonymize_capture, service_name, bvlc_function_name, decode_bvlc, __version__,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,19 +19,32 @@ SAMPLE = ROOT / "docs/examples/mixed-traffic.pcap"
 
 
 def capture(apdus):
-    """Small raw-IP PCAP with exact timestamps and confirmed APDU fixtures."""
+    return capture_datagrams([b"\x81\x0a" + struct.pack("!H", len(apdu) + 6) + b"\x01\x00" + apdu for apdu in apdus])
+
+
+def capture_datagrams(datagrams, ipv6=False, port=47808):
     data = bytearray(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 101))
-    for i, apdu in enumerate(apdus):
-        payload = b"\x81\x0a" + struct.pack("!H", len(apdu) + 6) + b"\x01\x00" + apdu
-        udp = struct.pack("!HHHH", 49152, 47808, len(payload) + 8, 0) + payload
-        ip = bytearray(20)
-        ip[0] = 0x45
-        ip[2:4] = struct.pack("!H", 20 + len(udp))
-        ip[8:10] = b"\x40\x11"
-        ip[12:20] = bytes([10, 0, 0, 1, 10, 0, 0, 2])
+    for i, payload in enumerate(datagrams):
+        udp = struct.pack("!HHHH", 49152, port, len(payload) + 8, 0) + payload
+        ip = bytearray(40 if ipv6 else 20)
+        if ipv6:
+            ip[0] = 0x60
+            ip[4:6] = struct.pack("!H", len(udp))
+            ip[6:8] = bytes([17,64])
+            ip[8:24] = ipaddress.IPv6Address("2001:db8::1").packed
+            ip[24:40] = ipaddress.IPv6Address("2001:db8::2").packed
+        else:
+            ip[0] = 0x45
+            ip[2:4] = struct.pack("!H", 20 + len(udp))
+            ip[8:10] = b"\x40\x11"
+            ip[12:20] = bytes([10, 0, 0, 1, 10, 0, 0, 2])
         frame = bytes(ip) + udp
         data += struct.pack("<IIII", 100 + i, 123456, len(frame), len(frame)) + frame
     return bytes(data)
+
+
+def bvlc(kind, code, body):
+    return bytes([kind, code]) + struct.pack("!H", 4 + len(body)) + body
 
 
 def rpm():
@@ -84,6 +97,40 @@ class BindingsTest(unittest.TestCase):
         self.assertEqual(len(obs["request_details"]["data"][0]["properties"]), 2)
         self.assertEqual(observations[1]["observation"]["packet_index"], 2)
         self.assertEqual(analyzer.summary()["total_packets"], 2)
+
+    def test_bvlc_control_and_data_metadata(self):
+        self.assertEqual(bvlc_function_name(0x81,1), "write_broadcast_distribution_table")
+        self.assertEqual(bvlc_function_name(0x82,1), "original_unicast_npdu")
+        self.assertIn("unknown", bvlc_function_name(0x82,11))
+        entries = bytes([192,0,2,1,0xba,0xc1,255,255,0,0])*2
+        decoded = decode_bvlc(bvlc(0x81,1,entries))
+        self.assertEqual(decoded["details"]["status"], "decoded")
+        self.assertEqual(decoded["details"]["data"]["entries"], [{"address":"192.0.2.1:47809", "mask":"255.255.0.0"}]*2)
+        self.assertEqual(decode_bvlc(bvlc(0x81,0,bytes([0xbe,0xef])))["details"]["data"]["name"], "unknown_result_48879")
+        self.assertEqual(decode_bvlc(bvlc(0x82,11,b"opaque"))["details"], {"status":"unsupported", "data":{"payload":list(b"opaque")}})
+        self.assertEqual(decode_bvlc(b"\x81")["details"]["status"], "malformed")
+        analyzer = Analyzer(bacnet_ports=[48888])
+        events = []
+        vmac = bytes([1,2,3])
+        origin = ipaddress.IPv6Address("2001:db8::3").packed + struct.pack("!H",47809)
+        datagrams = [bvlc(0x82,9,vmac + bytes([0,120])), bvlc(0x82,8,vmac + origin + bytes([1,0,0x10,8])), bvlc(0x82,11,b"opaque"), bvlc(0x82,9,b"bad"), bvlc(0x82,6,vmac)]
+        analyzer.read_capture_bytes(capture_datagrams(datagrams, ipv6=True, port=48888), on_observation=events.append)
+        self.assertEqual(len(events),5)
+        obs = events[0]["observation"]
+        self.assertEqual(obs["bvlc"]["details"]["data"], {"kind":"register_foreign_device", "ttl":120})
+        self.assertFalse(obs["is_complete_request"])
+        self.assertIsNone(obs["service"])
+        obs = events[1]["observation"]
+        self.assertTrue(obs["is_complete_request"])
+        self.assertEqual(obs["outer_source"], "[2001:db8::1]:49152")
+        self.assertEqual(obs["source"]["mac"], [1,2,3])
+        self.assertEqual(obs["bvlc"]["details"]["data"]["original_address"], "[2001:db8::3]:47809")
+        self.assertEqual(obs["bvlc"]["npdu"], {"length":4,"header_length":2,"payload_length":2})
+        self.assertEqual(events[3]["observation"]["message_kind"]["kind"], "malformed_bvll")
+        summary=analyzer.summary()
+        self.assertEqual(summary["decoded_packets"],3)
+        self.assertEqual(summary["skipped_frames"],1)
+        self.assertEqual(sum(row["stats"]["packets"] for row in summary["bvlc_functions"]),5)
 
     def test_service_names_without_packets_and_in_counters(self):
         expected = [(True,6,"atomic_read_file"), (False,2,"unconfirmed_cov_notification"),

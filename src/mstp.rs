@@ -383,6 +383,12 @@ impl crate::Analyzer {
                     let payload = BacnetObservation {
                         timestamp,
                         packet_index: self.total_packets,
+                        context: crate::CaptureFrameContext {
+                            capture: bus.capture,
+                            section: bus.section,
+                            interface: bus.interface,
+                            link_type: pcap_file::DataLink::BACNET_MS_TP.into(),
+                        },
                         source: crate::BacnetAddress::Station {
                             network: None,
                             mac: vec![header.source],
@@ -403,6 +409,7 @@ impl crate::Analyzer {
                         segmentation: crate::BacnetSegmentation::default(),
                         request_details: crate::BacnetRequestDetails::NotApplicable,
                         who_is_range: None,
+                        bvlc: None,
                     };
                     observation.bacnet = Some(self.decode_npdu(
                         npdu,

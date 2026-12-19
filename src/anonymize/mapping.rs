@@ -186,7 +186,21 @@ impl AnonymizationMap {
         if shared < prefix && shared >= minimum {
             prefix = shared;
         }
-        let subnet = Subnet::parse(&format!("{destination}/{prefix}"))?;
+        self.infer_subnet(Subnet::parse(&format!("{destination}/{prefix}"))?)
+    }
+    /// A validated BDT mask supplies a prefix directly, without broadcast heuristics.
+    pub(crate) fn infer_ipv4_mask(&mut self, address: Ipv4Addr, mask: Ipv4Addr) -> io::Result<()> {
+        let mask = u32::from(mask);
+        let host = !mask;
+        if mask.leading_ones() < 8 || mask == u32::MAX || host & host.wrapping_add(1) != 0 {
+            return Ok(());
+        }
+        self.infer_subnet(Subnet::parse(&format!(
+            "{address}/{}",
+            mask.leading_ones()
+        ))?)
+    }
+    fn infer_subnet(&mut self, subnet: Subnet) -> io::Result<()> {
         if self
             .explicit_subnets
             .iter()
@@ -420,9 +434,30 @@ impl AnonymizationMap {
         if let Some(value) = self.routed_macs.get(&key) {
             return unhex(value);
         }
+        // A device-derived B/IPv6 VMAC is its 22-bit Device instance in
+        // three octets. Couple new assignments to optional Device-ID rewriting.
+        if mac.len() == 3 && self.anonymize_device_ids && mac[0] & 0xc0 == 0 {
+            let instance = u32::from_be_bytes([0, mac[0], mac[1], mac[2]]);
+            let candidate = self.map_device(instance)?.to_be_bytes()[1..].to_vec();
+            let value = hex(&candidate);
+            if self
+                .routed_macs
+                .iter()
+                .any(|(k, v)| k.starts_with(&format!("{scope}:")) && *v == value)
+            {
+                return Err(invalid(
+                    "existing routed MAC conflicts with Device-derived VMAC; choose a new map",
+                ));
+            }
+            self.routed_macs.insert(key, value);
+            return Ok(candidate);
+        }
         for _ in 0..100_000 {
             let mut candidate = vec![0; mac.len()];
             getrandom::fill(&mut candidate).map_err(|e| io::Error::other(e.to_string()))?;
+            if mac.len() == 3 {
+                candidate[0] = (candidate[0] & 0x3f) | (mac[0] & 0xc0);
+            }
             if mac.len() == 1 {
                 candidate[0] = if mac[0] < 128 {
                     candidate[0] % 128

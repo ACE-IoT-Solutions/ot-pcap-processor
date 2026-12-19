@@ -15,6 +15,176 @@
         {
           "metrics": [
             {
+              "name": "bacnet_bvlc_bytes_total",
+              "sum": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "asInt": "8",
+                    "attributes": [
+                      {
+                        "key": "bvlc_type",
+                        "value": {
+                          "stringValue": "0x81"
+                        }
+                      },
+                      {
+                        "key": "function",
+                        "value": {
+                          "stringValue": "11"
+                        }
+                      },
+                      {
+                        "key": "function_name",
+                        "value": {
+                          "stringValue": "original_broadcast_npdu"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1700000000000000000",
+                    "timeUnixNano": "1700000001000000000"
+                  }
+                ],
+                "isMonotonic": true
+              }
+            },
+            {
+              "name": "bacnet_bvlc_malformed_total",
+              "sum": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "asInt": "0",
+                    "attributes": [
+                      {
+                        "key": "bvlc_type",
+                        "value": {
+                          "stringValue": "0x81"
+                        }
+                      },
+                      {
+                        "key": "function",
+                        "value": {
+                          "stringValue": "11"
+                        }
+                      },
+                      {
+                        "key": "function_name",
+                        "value": {
+                          "stringValue": "original_broadcast_npdu"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1700000000000000000",
+                    "timeUnixNano": "1700000001000000000"
+                  }
+                ],
+                "isMonotonic": true
+              }
+            },
+            {
+              "name": "bacnet_bvlc_npdu_errors_total",
+              "sum": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "asInt": "0",
+                    "attributes": [
+                      {
+                        "key": "bvlc_type",
+                        "value": {
+                          "stringValue": "0x81"
+                        }
+                      },
+                      {
+                        "key": "function",
+                        "value": {
+                          "stringValue": "11"
+                        }
+                      },
+                      {
+                        "key": "function_name",
+                        "value": {
+                          "stringValue": "original_broadcast_npdu"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1700000000000000000",
+                    "timeUnixNano": "1700000001000000000"
+                  }
+                ],
+                "isMonotonic": true
+              }
+            },
+            {
+              "name": "bacnet_bvlc_packets_total",
+              "sum": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "asInt": "1",
+                    "attributes": [
+                      {
+                        "key": "bvlc_type",
+                        "value": {
+                          "stringValue": "0x81"
+                        }
+                      },
+                      {
+                        "key": "function",
+                        "value": {
+                          "stringValue": "11"
+                        }
+                      },
+                      {
+                        "key": "function_name",
+                        "value": {
+                          "stringValue": "original_broadcast_npdu"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1700000000000000000",
+                    "timeUnixNano": "1700000001000000000"
+                  }
+                ],
+                "isMonotonic": true
+              }
+            },
+            {
+              "name": "bacnet_bvlc_unsupported_total",
+              "sum": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "asInt": "0",
+                    "attributes": [
+                      {
+                        "key": "bvlc_type",
+                        "value": {
+                          "stringValue": "0x81"
+                        }
+                      },
+                      {
+                        "key": "function",
+                        "value": {
+                          "stringValue": "11"
+                        }
+                      },
+                      {
+                        "key": "function_name",
+                        "value": {
+                          "stringValue": "original_broadcast_npdu"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1700000000000000000",
+                    "timeUnixNano": "1700000001000000000"
+                  }
+                ],
+                "isMonotonic": true
+              }
+            },
+            {
               "name": "bacnet_whois_requests_total",
               "sum": {
                 "aggregationTemporality": 2,

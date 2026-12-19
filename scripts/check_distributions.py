@@ -71,6 +71,7 @@ def main() -> None:
             "python/ot_pcap_processor/py.typed",
             "docs/outputs.md",
             "docs/wasm.md",
+            "docs/bvlc.md",
             "docs/examples/mixed-traffic.pcap",
         ]
         for suffix in required:

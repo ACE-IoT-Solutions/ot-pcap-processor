@@ -14,6 +14,10 @@ assert service_name(34, confirmed=True) == "auth_request"
 
 The lookup requires no capture and shares the registry used by observations and counters. Unknown choices return `unknown_confirmed_N` or `unknown_unconfirmed_N`. Choice values must fit in a byte. See [service-name coverage](service-names.md) for the BACnet 2024 baseline, historical choices, and renamed aggregate counters.
 
+## BVLC metadata
+
+`bvlc_function_name(bvlc_type, function)` names IPv4 and IPv6 functions; `decode_bvlc(data)` returns a standalone envelope dictionary. Streaming BACnet/IP events include `observation["bvlc"]` and capture/interface `context`. Control traffic is observable without an application service. See the [BVLC guide](bvlc.md) for fields, failure handling, counters, and migration.
+
 ## Analysis
 
 ```python
@@ -96,7 +100,7 @@ mapping.save("site-map.json")
 
 `anonymize_capture` uses the same locked persistent map and atomic output handling as the CLI. Without `map_path`, it uses `$XDG_CACHE_HOME/ot-pcap-processor/anonymization-map.json` or `$HOME/.cache/ot-pcap-processor/anonymization-map.json`. Existing output files are rejected. Maps and output captures are created with private permissions. Broadcast evidence can infer subnets; new hosts on established networks receive addresses in the same anonymous subnet.
 
-Options are `subnets`, `ipv4_prefix`, `ipv6_prefix`, `mstp_network`, `device_ids`, `ethernet_networks`, and `bacnet_ports`; their policies match the CLI. Reports contain `frames_read`, `frames_written`, `frames_skipped`, `skip_reasons`, `stopped_early`, and the resolved `map_path`.
+Options are `subnets`, `ipv4_prefix`, `ipv6_prefix`, `mstp_network`, `bip6_network`, `device_ids`, `ethernet_networks`, and `bacnet_ports`; their policies match the CLI. Reports contain `frames_read`, `frames_written`, `frames_skipped`, `skip_reasons`, `stopped_early`, and the resolved `map_path`.
 
 For standalone address translation, construct `AnonymizationMap(subnets=[...], ipv4_prefix=24, ipv6_prefix=64, device_ids=False)`. Methods include `add_subnet`, `map_ip`, `to_dict`, `to_json`, `from_json`, `load`, and `save`. File anonymization reloads the map from disk rather than using an in-memory map object. Map objects are snapshots; use `anonymize_capture` for locked concurrent file operations.
 

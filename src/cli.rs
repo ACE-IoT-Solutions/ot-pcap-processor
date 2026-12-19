@@ -56,6 +56,9 @@ struct AnonymizeArgs {
     /// Original network number of a native MS/TP capture; scopes serial MAC mappings.
     #[arg(long)]
     mstp_network: Option<u16>,
+    /// Original BACnet/IPv6 network; scopes native and routed three-byte VMAC mappings.
+    #[arg(long)]
+    bip6_network: Option<u16>,
     /// Also randomize BACnet Device object IDs (saved as map policy).
     #[arg(long)]
     device_ids: bool,
@@ -302,6 +305,7 @@ fn run_anonymize(args: AnonymizeArgs) -> Result<(), Box<dyn std::error::Error>> 
         ipv4_prefix,
         ipv6_prefix,
         mstp_network,
+        bip6_network,
         device_ids,
         ethernet_networks,
         bacnet_ports,
@@ -316,6 +320,7 @@ fn run_anonymize(args: AnonymizeArgs) -> Result<(), Box<dyn std::error::Error>> 
             ipv4_prefix,
             ipv6_prefix,
             mstp_network,
+            bip6_network,
             device_ids,
             ethernet_networks,
             bacnet_ports,
@@ -374,6 +379,13 @@ fn print_summary(analyzer: &Analyzer) {
                 "Warning: record boundaries are unrecoverable; the number of remaining frames is unknown."
             );
         }
+    }
+    for ((kind, code), stats) in &analyzer.bvlc_stats {
+        let function = crate::BvlcFunction::lookup(*kind, *code).name;
+        println!(
+            "BVLC 0x{kind:02x} {function}: {} packets ({} malformed, {} unsupported, {} NPDU errors)",
+            stats.packets, stats.malformed, stats.unsupported, stats.npdu_errors
+        );
     }
     for (bus, stats) in &analyzer.mstp_buses {
         println!(
@@ -473,6 +485,25 @@ fn export_otlp(endpoint: &str, analyzer: &Analyzer) -> Result<(), Box<dyn std::e
         }
         if analyzer.capture_stopped_early {
             metrics.push(gauge_metric("ot_capture_stopped_early", 1, &now));
+        }
+    }
+    for ((kind, code), stats) in &analyzer.bvlc_stats {
+        let labels = vec![
+            attribute("bvlc_type", &format!("0x{kind:02x}")),
+            attribute("function", &code.to_string()),
+            attribute(
+                "function_name",
+                &crate::BvlcFunction::lookup(*kind, *code).name,
+            ),
+        ];
+        for (name, value) in [
+            ("bacnet_bvlc_packets_total", stats.packets),
+            ("bacnet_bvlc_bytes_total", stats.bytes),
+            ("bacnet_bvlc_malformed_total", stats.malformed),
+            ("bacnet_bvlc_unsupported_total", stats.unsupported),
+            ("bacnet_bvlc_npdu_errors_total", stats.npdu_errors),
+        ] {
+            metrics.push(sum_metric(name, value, &now, labels.clone()));
         }
     }
     for (bus, stats) in &analyzer.mstp_buses {

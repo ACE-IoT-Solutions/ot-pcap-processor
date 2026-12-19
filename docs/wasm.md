@@ -4,7 +4,7 @@ The published crate can be used directly by a Wasm adapter. Disable the default 
 
 ```toml
 [dependencies]
-ot-pcap-processor = { version = "0.7", default-features = false }
+ot-pcap-processor = { version = "0.9", default-features = false }
 ```
 
 This exposes `Analyzer`, streaming BACnet/IP and MS/TP observations, PCAP/PCAPNG ingestion, Modbus decoding, and graph/RDF exports without CLI networking or filesystem dependencies. Feed capture bytes through `std::io::Cursor`:
@@ -30,7 +30,7 @@ The `wasm32-unknown-unknown` library uses a JavaScript clock through `web-time` 
 
 ```toml
 [dependencies]
-ot-pcap-processor = { version = "0.7", default-features = false, features = ["anonymize", "wasm-js"] }
+ot-pcap-processor = { version = "0.9", default-features = false, features = ["anonymize", "wasm-js"] }
 ```
 
 Call `anonymize::anonymize_capture` with a `Cursor` input and `Vec<u8>` output. Keep an `AnonymizationMap` in memory or serialize it with serde/serde_json for persistence in your application's storage. `wasm-js` enables getrandom's JavaScript crypto backend when anonymization is enabled. A working Web Crypto API is required. The map format and subnet inference are shared with native builds.
@@ -80,3 +80,7 @@ cargo check --locked --no-default-features --lib --target wasm32-unknown-unknown
 wasm-pack build tests/wasm --target nodejs --out-dir ../../target/wasm-smoke --no-pack --no-opt --locked
 node scripts/test_wasm.mjs
 ```
+
+## BVLC envelopes
+
+The portable API includes typed IPv4/IPv6 BVLC metadata, function lookup, standalone envelope decoding, and capture/interface context. Control messages and malformed or unsupported envelopes remain observable. See the [BVLC integration and migration guide](bvlc.md); the Node smoke test exercises all 24 defined functions.
